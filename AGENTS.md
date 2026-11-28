@@ -56,7 +56,9 @@ Compact orientation for coding sessions on `performai-api`.
 ## Architecture & Subsystems
 
 - **Elysia MVC Pattern**: Controller (Elysia instance = `src/modules/{game}/index.ts`, a `guard` holding shared params/error responses, instance-level OpenAPI `tags`), Service (`abstract class {Game}Service` with static methods returning domain data in `src/modules/{game}/service.ts`), Model (Zod schemas + types + a `.model()` plugin registering reference models = `src/modules/{game}/model.ts`; shared `ErrorResponse`/`LoginBody`/`LoginResponse`/`errorBody` in `src/modules/common/model.ts`).
-- **Global Error Handler (`src/plugins/error-handler.ts`):** `GameError` instances (and subclasses `AuthError`, `FetchError`, `ParseError`) → their status; `VALIDATION` → 422; `NOT_FOUND` → 404; `PARSE` (malformed body) → 400; anything else is logged and returns 500 `INTERNAL_ERROR` with a generic message. All return `{ error: { code, message } }`.
+- **Global Error Handler (`src/plugins/error-handler.ts`):** `GameError` instances (and subclasses `AuthError`, `FetchError`, `ParseError`, `MaintenanceError`) → their status; `MaintenanceError` also sets `Retry-After` when it carries `retryAfterSeconds`; `VALIDATION` → 422; `NOT_FOUND` → 404; `PARSE` (malformed body) → 400; anything else is logged and returns 500 `INTERNAL_ERROR` with a generic message. All return `{ error: { code, message } }`.
+- **Maintenance detection (`src/lib/shared/maintenance.ts`):** `assertNotMaintenance` runs on every SEGA response (inside `followRedirects` and on the direct gateway calls in `sega-auth.ts`): an upstream 503 or a redirect to a `/maintenance` page (e.g. `common_auth/maintenance.html`) throws `MaintenanceError` → 503 `MAINTENANCE`. Per-game `MaintenanceSchedule`s (`MAIMAI_INTL_MAINTENANCE`, `CHUNITHM_INTL_MAINTENANCE` in each game's `consts.ts`) only describe a detected outage (message + `Retry-After` when inside the window); requests are never refused by clock alone.
+- **Logging (`src/lib/shared/logger.ts`, `src/plugins/request-logger.ts`):** pino `logger`; JSON lines when `NODE_ENV=production` (set by `bun start`), pino-pretty otherwise; `silent` under `bun test`; `LOG_LEVEL` overrides. `requestLogger` sets `x-request-id`, logs one `request completed` line per request; `requestLog(request)` returns the per-request child logger (used by the error handler: `GameError` → warn, unhandled → error). Upstream calls go through `upstreamFetch` in `src/lib/shared/http.ts` (debug, warn on ≥400/network failure; URL logged without query). Never log cookies, passwords, headers or bodies.
 - **OpenAPI Plugin (`src/plugins/openapi.ts`):** `@elysiajs/openapi` configured with Scalar provider at `/docs` and OpenAPI JSON at `/docs/json`. Tagged for Maimai and Chunithm endpoints.
 - **Shared SEGA Auth (`src/lib/shared/sega-auth.ts`):** Performs 3-step SEGA ID redirect dance parameterized by `SegaAuthConfig` (`siteId`, `redirectUrl`, `backUrl`, `allowedCookies`); preserves session cookies including `clal` token; provides `refreshSegaSession` to exchange `clal` for fresh IP-bound session cookies (`_t`, `userId`) and `ensureSegaSession` to do so only when the cookie has `clal` but no `_t` (wrapped per game as `ensureMaimaiSession` / `ensureChunithmSession`).
 - **Chunithm lamps (`src/lib/games/chunithm/lamps.ts`):** Fetches per-difficulty record pages to fill combo/chain lamps missing from the rating pages.
@@ -91,7 +93,7 @@ Compact orientation for coding sessions on `performai-api`.
 
 ## Operational notes
 
-- maimai has a daily maintenance window **04:00–07:00 JST**; requests will fail during that window.
+- Daily maintenance windows (JST, start inclusive/end exclusive): maimai Intl **01:00–02:00**, Wednesdays until 04:00 (since 2026-09-01); CHUNITHM Intl **04:00–07:00**. Unscheduled/emergency maintenance is detected the same way and returned without `Retry-After`.
 
 ## References
 

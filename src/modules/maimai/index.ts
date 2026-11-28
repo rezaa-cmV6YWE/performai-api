@@ -18,6 +18,7 @@ export const maimaiModule = new Elysia({
       422: 'ErrorResponse',
       500: 'ErrorResponse',
       501: 'ErrorResponse',
+      503: 'ErrorResponse',
     },
     beforeHandle({ params: { server }, status }) {
       if (server !== 'intl') {

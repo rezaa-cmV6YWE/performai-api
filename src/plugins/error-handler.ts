@@ -1,12 +1,20 @@
 import { Elysia } from 'elysia';
 
-import { GameError } from '@/lib/errors';
+import { GameError, MaintenanceError } from '@/lib/errors';
 import { errorBody } from '@/modules/common/model';
+import { requestLog } from '@/plugins/request-logger';
 
 export const errorHandler = new Elysia({ name: 'error-handler' }).onError(
   { as: 'global' },
-  ({ code, error, status }) => {
+  ({ code, error, request, set, status }) => {
     if (error instanceof GameError) {
+      requestLog(request).warn(
+        { code: error.code, status: error.statusCode, err: error },
+        error.message
+      );
+      if (error instanceof MaintenanceError && error.retryAfterSeconds !== undefined) {
+        set.headers['retry-after'] = String(error.retryAfterSeconds);
+      }
       return status(error.statusCode, errorBody(error.code, error.message));
     }
 
@@ -18,7 +26,7 @@ export const errorHandler = new Elysia({ name: 'error-handler' }).onError(
       case 'PARSE':
         return status(400, errorBody('BAD_REQUEST', 'malformed request body'));
       default:
-        console.error(error);
+        requestLog(request).error({ err: error, code }, 'unhandled error');
         return status(500, errorBody('INTERNAL_ERROR', 'internal error'));
     }
   }

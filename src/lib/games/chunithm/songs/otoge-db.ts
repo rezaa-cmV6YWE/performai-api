@@ -8,6 +8,7 @@ import {
   OTOGEDB_INTL_URL,
 } from '@/lib/games/chunithm/consts';
 import { DEFAULT_HEADERS } from '@/lib/shared/consts';
+import { upstreamFetch } from '@/lib/shared/http';
 
 export interface ChunithmChartMeta {
   title: string;
@@ -66,7 +67,7 @@ export function parseInternalLevel(internalVal?: string, displayVal?: string): n
 export async function fetchChunithmOtogeDb(
   server: ChunithmServer = 'intl'
 ): Promise<ChunithmOtogeDb> {
-  const res = await fetch(OTOGEDB_INTL_URL, {
+  const res = await upstreamFetch(OTOGEDB_INTL_URL, {
     headers: DEFAULT_HEADERS,
   });
 

@@ -1,7 +1,8 @@
 import { AuthError, GameError } from '@/lib/errors';
 import { DEFAULT_HEADERS, SEGA_AUTH_GATEWAY_URL } from '@/lib/shared/consts';
 import { cookieBag, findCookie, mergeCookies, parseCookies } from '@/lib/shared/cookies';
-import { followRedirects } from '@/lib/shared/http';
+import { followRedirects, upstreamFetch } from '@/lib/shared/http';
+import { assertNotMaintenance, type MaintenanceSchedule } from '@/lib/shared/maintenance';
 
 export interface SegaAuthConfig {
   /** e.g. 'maimaidxex', 'chuniex' */
@@ -12,6 +13,8 @@ export interface SegaAuthConfig {
   backUrl: string;
   /** Cookies to keep in the final filtered output */
   allowedCookies: string[];
+  /** Daily window of the game site; used to describe detected maintenance. */
+  maintenance: MaintenanceSchedule;
 }
 
 function buildLoginPageUrl(config: SegaAuthConfig): string {
@@ -44,14 +47,15 @@ export async function loginSega(
   segaId: string,
   password: string
 ): Promise<string> {
-  const loginPage = await fetch(buildLoginPageUrl(config), {
+  const loginPage = await upstreamFetch(buildLoginPageUrl(config), {
     headers: DEFAULT_HEADERS,
     redirect: 'manual',
   });
+  assertNotMaintenance(loginPage, config.maintenance);
   const preCookies = cookieBag(loginPage.headers.getSetCookie());
 
   const body = new URLSearchParams({ sid: segaId, password });
-  const loginRes = await fetch(LOGIN_POST_URL, {
+  const loginRes = await upstreamFetch(LOGIN_POST_URL, {
     method: 'POST',
     headers: {
       ...DEFAULT_HEADERS,
@@ -61,6 +65,7 @@ export async function loginSega(
     body: body.toString(),
     redirect: 'manual',
   });
+  assertNotMaintenance(loginRes, config.maintenance);
 
   const location = loginRes.headers.get('location') ?? '';
 
@@ -83,7 +88,9 @@ export async function loginSega(
   }
 
   const initialCookie = mergeCookies(preCookies, loginRes.headers.getSetCookie());
-  const final = await followRedirects(location, initialCookie);
+  const final = await followRedirects(location, initialCookie, {
+    maintenance: config.maintenance,
+  });
 
   return filterCookies(final.cookie, config.allowedCookies);
 }
@@ -101,10 +108,11 @@ export async function refreshSegaSession(
     throw new AuthError('clal token not found in cookie');
   }
 
-  const response = await fetch(buildLoginPageUrl(config), {
+  const response = await upstreamFetch(buildLoginPageUrl(config), {
     headers: { ...DEFAULT_HEADERS, Cookie: `clal=${clal}` },
     redirect: 'manual',
   });
+  assertNotMaintenance(response, config.maintenance);
 
   if (response.status !== 302) {
     throw new AuthError('invalid or expired clal token');
@@ -115,7 +123,7 @@ export async function refreshSegaSession(
     throw new AuthError('invalid or expired clal token');
   }
 
-  const final = await followRedirects(location, '');
+  const final = await followRedirects(location, '', { maintenance: config.maintenance });
 
   return filterCookies(
     final.cookie,

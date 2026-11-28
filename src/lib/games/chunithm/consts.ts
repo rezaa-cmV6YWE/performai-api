@@ -1,3 +1,5 @@
+import type { MaintenanceSchedule } from '@/lib/shared/maintenance';
+
 export const CHUNITHM_URLS = {
   intl: 'https://chunithm-net-eng.com/mobile',
 } as const;
@@ -5,6 +7,12 @@ export const CHUNITHM_URLS = {
 export type ChunithmServer = keyof typeof CHUNITHM_URLS;
 
 export const CHUNITHM_BACK_URL = 'https://chunithm.sega.com/';
+
+export const CHUNITHM_INTL_MAINTENANCE: MaintenanceSchedule = {
+  name: 'CHUNITHM-NET',
+  startHour: 4,
+  endHour: 7,
+};
 
 export const OTOGEDB_INTL_URL =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/chunithm/data/music-ex-intl.json';

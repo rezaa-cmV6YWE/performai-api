@@ -8,6 +8,7 @@ import {
 } from '@/lib/games/maimai/consts';
 import { basenameFromUrl, normalizeName } from '@/lib/games/maimai/parser/name';
 import { DEFAULT_HEADERS } from '@/lib/shared/consts';
+import { upstreamFetch } from '@/lib/shared/http';
 
 export interface OtogeDbChart {
   title: string;
@@ -89,7 +90,7 @@ const CHART_TYPES = [
 ] as const;
 
 export async function fetchOtogeDbSongs(): Promise<OtogeDbSongs> {
-  const res = await fetch(OTOGEDB_INTL_URL, {
+  const res = await upstreamFetch(OTOGEDB_INTL_URL, {
     headers: DEFAULT_HEADERS,
   });
 

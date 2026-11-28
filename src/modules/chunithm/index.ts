@@ -21,6 +21,7 @@ export const chunithmModule = new Elysia({
       401: 'ErrorResponse',
       422: 'ErrorResponse',
       500: 'ErrorResponse',
+      503: 'ErrorResponse',
     },
   })
   .post('/login', async ({ body }) => ({ data: { cookie: await ChunithmService.login(body) } }), {

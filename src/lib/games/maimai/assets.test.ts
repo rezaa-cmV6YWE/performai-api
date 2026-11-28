@@ -78,11 +78,11 @@ describe('getFcImageUrl', () => {
 
 describe('getFsImageUrl', () => {
   it('returns fdx+ URL', () => {
-    expect(getFsImageUrl('fdx+')).toContain('music_icon_fsdp.png');
+    expect(getFsImageUrl('fdx+')).toContain('music_icon_fdxp.png');
   });
 
   it('returns fdx URL', () => {
-    expect(getFsImageUrl('fdx')).toContain('music_icon_fsd.png');
+    expect(getFsImageUrl('fdx')).toContain('music_icon_fdx.png');
   });
 
   it('returns fs+ URL', () => {
