@@ -34,6 +34,14 @@ bun dev
 
 The API will be available at `http://localhost:3000`.
 
+### Configuration
+
+| Variable    | Default                                                       | Description                                                           |
+| :---------- | :------------------------------------------------------------ | :-------------------------------------------------------------------- |
+| `PORT`      | `3000`                                                        | Port the server listens on.                                           |
+| `NODE_ENV`  | unset (`production` with `bun start`)                         | `production` emits JSON log lines; otherwise logs are pretty-printed. |
+| `LOG_LEVEL` | `info` in production, `debug` otherwise, `silent` under tests | Overrides the pino log level.                                         |
+
 ### Production
 
 Start the production server:
@@ -44,10 +52,11 @@ bun start
 
 ### Testing
 
-Run unit tests with the Bun test runner:
+Run unit tests with the Bun test runner, and type-check with `tsc`:
 
 ```bash
 bun test
+bun run typecheck
 ```
 
 ### Lint & Format
@@ -69,8 +78,8 @@ bun run format:check # oxfmt --check .
 
 ### OpenAPI Specification
 
-- **Scalar UI:** [https://performai.pastelrail.com/docs](https://performai.pastelrail.com/docs)
-- **OpenAPI JSON:** [https://performai.pastelrail.com/docs/json](https://performai.pastelrail.com/docs/json)
+- **Scalar UI:** [https://performai.pastelrain.com/docs](https://performai.pastelrain.com/docs)
+- **OpenAPI JSON:** [https://performai.pastelrain.com/docs/json](https://performai.pastelrain.com/docs/json)
 
 ### Local Development
 
@@ -80,18 +89,50 @@ bun run format:check # oxfmt --check .
 
 ---
 
-## Supported Games & Servers
+## Endpoints
 
 Base path: `/v1/:server/:game`
 
-| Server | Game       | Status    | Notes                                             |
-| :----- | :--------- | :-------- | :------------------------------------------------ |
-| `intl` | `maimai`   | Supported | Full login, profile, and rating / Best 50 support |
-| `jp`   | `maimai`   | Planned   | Returns `501 NOT_IMPLEMENTED`                     |
-| `cn`   | `maimai`   | Planned   | Returns `501 NOT_IMPLEMENTED`                     |
-| `intl` | `chunithm` | Supported | Login, profile, and rating / Best 30 & New 20     |
-| `jp`   | `chunithm` | Planned   | Returns `501 NOT_IMPLEMENTED`                     |
-| `jp`   | `ongeki`   | Planned   | Returns `501 NOT_IMPLEMENTED`                     |
+| Method | Path                        | Auth header         | Description                                                      |
+| :----- | :-------------------------- | :------------------ | :--------------------------------------------------------------- |
+| `POST` | `/v1/intl/maimai/login`     | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
+| `GET`  | `/v1/intl/maimai/profile`   | `x-maimai-cookie`   | Player profile (rating, title, stars, nameplate, frame)          |
+| `GET`  | `/v1/intl/maimai/rating`    | `x-maimai-cookie`   | Best 50 rating breakdown (15 new + 35 old)                       |
+| `POST` | `/v1/intl/chunithm/login`   | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
+| `GET`  | `/v1/intl/chunithm/profile` | `x-chunithm-cookie` | Player profile (rating, level, overpower, team, nameplate…)      |
+| `GET`  | `/v1/intl/chunithm/rating`  | `x-chunithm-cookie` | Best 30 + New 20 rating breakdown, with combo/chain lamps        |
+
+### Responses
+
+- Success: `{ "data": ... }`
+- Error: `{ "error": { "code": "...", "message": "..." } }`
+
+Every response carries an `x-request-id` header.
+
+| Status | Code                                             | When                                                                         |
+| :----- | :----------------------------------------------- | :--------------------------------------------------------------------------- |
+| 400    | `BAD_REQUEST`                                    | Malformed request body                                                       |
+| 401    | `AUTH_ERROR`                                     | Login failed or the session cookie is invalid/expired                        |
+| 404    | `NOT_FOUND`                                      | Unknown route                                                                |
+| 422    | `VALIDATION_ERROR`                               | Invalid params, headers or body                                              |
+| 500\*  | `FETCH_ERROR` / `PARSE_ERROR` / `INTERNAL_ERROR` | Upstream request failed, page could not be parsed, or unexpected error       |
+| 501    | `NOT_IMPLEMENTED`                                | Server accepted by the route but not yet supported                           |
+| 503    | `MAINTENANCE`                                    | SEGA NET is under maintenance; `Retry-After` is set during scheduled windows |
+
+\* `FETCH_ERROR` passes through the upstream error status (e.g. `404`, `502`) when SEGA returns one.
+
+---
+
+## Supported Games & Servers
+
+| Server | Game       | Status    | Current response                                 |
+| :----- | :--------- | :-------- | :----------------------------------------------- |
+| `intl` | `maimai`   | Supported | Login, profile, and rating / Best 50             |
+| `jp`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
+| `cn`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
+| `intl` | `chunithm` | Supported | Login, profile, and rating / Best 30 & New 20    |
+| `jp`   | `chunithm` | Planned   | `422 VALIDATION_ERROR` (only `intl` is accepted) |
+| any    | `ongeki`   | Planned   | `404 NOT_FOUND` (no routes yet)                  |
 
 ---
 
@@ -99,27 +140,32 @@ Base path: `/v1/:server/:game`
 
 ```
 src/
-├── index.ts                           # Bun server entrypoint, Elysia app & root redirect
-├── index.test.ts                      # Route & OpenAPI integration tests
-├── env.d.ts                           # YAML/YML module import declarations
+├── index.ts                           # Server entrypoint (listens on PORT, default 3000)
+├── app.ts                             # Elysia app: plugins + game modules (no .listen, importable in tests)
+├── app.test.ts                        # Route & OpenAPI integration tests
 ├── modules/
-│   ├── chunithm/                      # CHUNITHM module controller, schemas, service
-│   └── maimai/                        # Maimai module controller, schemas, service
+│   ├── common/                        # Shared schemas (ErrorResponse, LoginBody, LoginResponse)
+│   ├── chunithm/                      # CHUNITHM controller, schemas, service
+│   └── maimai/                        # maimai controller, schemas, service
 ├── plugins/
-│   ├── error-handler.ts               # Global onError handler (GameError & validation errors)
-│   └── openapi.ts                     # @elysiajs/openapi plugin (Scalar UI at /docs, spec at /docs/json)
+│   ├── error-handler.ts               # Global onError handler → { error: { code, message } }
+│   ├── openapi.ts                     # @elysiajs/openapi (Scalar UI at /docs, spec at /docs/json, / → /docs)
+│   └── request-logger.ts              # x-request-id + one log line per request
 └── lib/
-    ├── errors.ts                      # Error classes (GameError, AuthError, FetchError, ParseError)
-    ├── shared/                        # Shared HTTP, cookie, and SEGA ID auth utilities
+    ├── errors.ts                      # GameError, AuthError, FetchError, ParseError, MaintenanceError
+    ├── shared/                        # HTTP client, cookies, SEGA ID auth, maintenance detection, logger
     └── games/
         ├── chunithm/
-        │   ├── parser/                # Profile, rating, and collection HTML parsers
+        │   ├── parser/                # Profile and rating HTML parsers
         │   ├── rating/                # Rating calculation (Best 30 / New 20)
-        │   └── songs/                 # OtogeDB data fetching and matching
+        │   ├── songs/                 # OtogeDB data fetching and matching
+        │   ├── lamps.ts               # Combo/chain lamps from per-difficulty record pages
+        │   └── assets.ts, auth.ts, consts.ts, http.ts
         └── maimai/
             ├── parser/                # Name normalization, profile, and score parsers
             ├── rating/                # Rating formulas, AP bonus, Best 50 ranking
-            └── songs/                 # OtogeDB data fetching and matching
+            ├── songs/                 # OtogeDB data fetching and matching
+            └── assets.ts, auth.ts, consts.ts, http.ts
 ```
 
 ---
@@ -127,9 +173,12 @@ src/
 ## Operational Notes
 
 - **Stateless Design:** No persistent database is used; all operations are performed on-the-fly directly against upstream game services and OtogeDB.
-- **Session Lifetime & Refresh:** `retention=1` is sent during authentication to maximize session lifetime on maimai NET. The response cookie preserves the `clal` token, allowing sessions to be renewed via `refreshSession` if the IP-bound session cookies (`_t`, `userId`) expire.
-- **Maintenance Window:** maimai NET undergoes daily scheduled maintenance between **01:00 and 02:00 JST**; requests during this window will fail upstream.
-- **Maintenance Window:** chunithm NET undergoes daily scheduled maintenance between **04:00 and 07:00 JST**; requests during this window will fail upstream.
+- **Session Lifetime & Refresh:** `retention=1` is sent during authentication to maximize session lifetime. The returned cookie preserves the `clal` token, so when it has no IP-bound session cookies (`_t`, `userId`) they are re-issued automatically from `clal` before fetching.
+- **Maintenance Detection:** An upstream `503` or a redirect to a SEGA `/maintenance` page returns `503 MAINTENANCE`. Requests are never refused by the clock alone; the schedule below only shapes the error message and `Retry-After`. Unscheduled maintenance returns `503` without `Retry-After`.
+- **Maintenance Windows (JST, start inclusive / end exclusive):**
+  - maimai DX NET: daily **01:00–02:00**, Wednesdays until **04:00**.
+  - CHUNITHM-NET: daily **04:00–07:00**.
+- **Logging:** Structured pino logs; passwords and cookies are redacted, and upstream URLs are logged without their query string.
 
 ---
 
