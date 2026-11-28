@@ -1,3 +1,14 @@
+# [1.1.0](https://github.com/rezaa-cmV6YWE/performai-api/compare/v1.0.1...v1.1.0) (2026-11-28)
+
+### Bug Fixes
+
+- **maimai:** use fdx icon files for fdx/fdx+ badges ([2a30b47](https://github.com/rezaa-cmV6YWE/performai-api/commit/2a30b479f4f9106ce86e9037ae7f8966c98cc8d8))
+
+### Features
+
+- add structured logging with pino ([70faa06](https://github.com/rezaa-cmV6YWE/performai-api/commit/70faa06f2fa0372833ab09063a3cb2b888d248aa))
+- detect SEGA maintenance and return 503 MAINTENANCE ([cdae9e7](https://github.com/rezaa-cmV6YWE/performai-api/commit/cdae9e7ddb4f51b328e144e1c951d28e25fda05a))
+
 ## [1.0.1](https://github.com/rezaa-cmV6YWE/performai-api/compare/v1.0.0...v1.0.1) (2026-11-27)
 
 ### Bug Fixes
