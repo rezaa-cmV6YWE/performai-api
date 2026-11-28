@@ -1,3 +1,5 @@
+import type { MaintenanceSchedule } from '@/lib/shared/maintenance';
+
 export const MAIMAI_URLS = {
   intl: 'https://maimaidx-eng.com/maimai-mobile',
   jp: 'https://maimaidx.jp/maimai-mobile',
@@ -7,6 +9,14 @@ export const MAIMAI_URLS = {
 export type MaimaiServer = keyof typeof MAIMAI_URLS;
 
 export const MAIMAI_BACK_URL = 'https://maimai.sega.com/';
+
+// Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST (tomomai).
+export const MAIMAI_INTL_MAINTENANCE: MaintenanceSchedule = {
+  name: 'maimai DX NET',
+  startHour: 1,
+  endHour: 2,
+  weekdayEndHours: { 3: 4 },
+};
 
 export const OTOGEDB_INTL_URL =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/maimai/data/music-ex-intl.json';

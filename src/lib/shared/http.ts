@@ -2,10 +2,13 @@ import { AuthError, FetchError, GameError } from '@/lib/errors';
 import { DEFAULT_HEADERS, MAX_REDIRECTS } from '@/lib/shared/consts';
 import { mergeCookies } from '@/lib/shared/cookies';
 import { logger } from '@/lib/shared/logger';
+import { assertNotMaintenance, type MaintenanceSchedule } from '@/lib/shared/maintenance';
 
 export interface FetchWithRedirectsOptions extends RequestInit {
   maxRedirects?: number;
   checkAuthRedirect?: boolean;
+  /** Schedule of the SEGA site being fetched; maintenance responses throw MaintenanceError. */
+  maintenance: MaintenanceSchedule;
 }
 
 export interface RedirectResult {
@@ -51,11 +54,12 @@ export async function upstreamFetch(url: string, init: RequestInit = {}): Promis
 export async function followRedirects(
   startUrl: string,
   startCookie: string,
-  options: FetchWithRedirectsOptions = {}
+  options: FetchWithRedirectsOptions
 ): Promise<RedirectResult> {
   const {
     maxRedirects = MAX_REDIRECTS,
     checkAuthRedirect = false,
+    maintenance,
     headers: customHeaders,
     ...restInit
   } = options;
@@ -76,6 +80,7 @@ export async function followRedirects(
       },
       redirect: 'manual',
     });
+    assertNotMaintenance(res, maintenance);
 
     if (!isRedirect(res.status)) {
       currentCookie = mergeCookies(currentCookie, res.headers.getSetCookie());
@@ -111,11 +116,12 @@ export async function followRedirects(
 
 export type GameFetch = (url: string, cookie: string, init?: RequestInit) => Promise<Response>;
 
-export function createGameFetch(referer: string): GameFetch {
+export function createGameFetch(referer: string, maintenance: MaintenanceSchedule): GameFetch {
   return async (url, cookie, init = {}) => {
     const { response } = await followRedirects(url, cookie, {
       ...init,
       checkAuthRedirect: true,
+      maintenance,
       headers: { Referer: referer, ...init.headers },
     });
     return response;

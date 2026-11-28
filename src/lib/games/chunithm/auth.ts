@@ -1,4 +1,8 @@
-import { CHUNITHM_BACK_URL, CHUNITHM_URLS } from '@/lib/games/chunithm/consts';
+import {
+  CHUNITHM_BACK_URL,
+  CHUNITHM_INTL_MAINTENANCE,
+  CHUNITHM_URLS,
+} from '@/lib/games/chunithm/consts';
 import type { SegaAuthConfig } from '@/lib/shared/sega-auth';
 import { ensureSegaSession, loginSega } from '@/lib/shared/sega-auth';
 
@@ -7,6 +11,7 @@ const CHUNITHM_AUTH_CONFIG: SegaAuthConfig = {
   redirectUrl: `${CHUNITHM_URLS.intl}/`,
   backUrl: CHUNITHM_BACK_URL,
   allowedCookies: ['clal', '_t', 'userId', 'AWSALBTG', 'AWSALBTGCORS'],
+  maintenance: CHUNITHM_INTL_MAINTENANCE,
 };
 
 export function loginChunithmIntl(segaId: string, password: string): Promise<string> {

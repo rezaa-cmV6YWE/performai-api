@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 
-import { AuthError, GameError } from '@/lib/errors';
+import { AuthError, GameError, MaintenanceError } from '@/lib/errors';
 import { loginChunithmIntl } from '@/lib/games/chunithm/auth';
 import { loginMaimaiIntl } from '@/lib/games/maimai/auth';
 import type { SegaAuthConfig } from '@/lib/shared/sega-auth';
@@ -11,6 +11,7 @@ const TEST_CONFIG: SegaAuthConfig = {
   redirectUrl: 'https://test-game.com/mobile/',
   backUrl: 'https://test-game.com/',
   allowedCookies: ['clal', '_t', 'userId', 'AWSALBTG'],
+  maintenance: { name: 'Test NET', startHour: 4, endHour: 7 },
 };
 
 describe('sega-auth', () => {
@@ -139,6 +140,23 @@ describe('sega-auth', () => {
       }) as unknown as typeof fetch;
 
       expect(loginSega(TEST_CONFIG, 'user', 'pass')).rejects.toThrow(GameError);
+    });
+
+    it('throws MaintenanceError when the login POST redirects to the maintenance page', async () => {
+      globalThis.fetch = mock(async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/login?')) {
+          return new Response('', { status: 200 });
+        }
+        return new Response('', {
+          status: 302,
+          headers: {
+            Location: 'https://lng-tgk-aime-gw.am-all.net/common_auth/maintenance.html',
+          },
+        });
+      }) as unknown as typeof fetch;
+
+      await expect(loginSega(TEST_CONFIG, 'user', 'pass')).rejects.toThrow(MaintenanceError);
     });
   });
 

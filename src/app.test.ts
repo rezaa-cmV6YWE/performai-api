@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
 
 import { app } from '@/app';
 
@@ -191,6 +191,35 @@ describe('API routes and documentation', () => {
       expect(res.status).toBe(400);
       const body = (await res.json()) as { error: { code: string; message: string } };
       expect(body.error.code).toBe('BAD_REQUEST');
+    });
+  });
+
+  describe('upstream maintenance', () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      setSystemTime();
+    });
+
+    it('GET /v1/intl/maimai/profile returns 503 MAINTENANCE with Retry-After', async () => {
+      setSystemTime(new Date('2026-09-08T01:30:00+09:00'));
+      globalThis.fetch = mock(
+        async () => new Response('Sorry, servers are under maintenance.', { status: 503 })
+      ) as unknown as typeof fetch;
+
+      const res = await app.handle(
+        new Request('http://localhost/v1/intl/maimai/profile', {
+          headers: { 'x-maimai-cookie': '_t=abc; userId=1' },
+        })
+      );
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('1800');
+      const body = (await res.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe('MAINTENANCE');
+      expect(body.error.message).toBe(
+        'maimai DX NET is under scheduled maintenance (01:00-02:00 JST)'
+      );
     });
   });
 });

@@ -1,4 +1,4 @@
-import { MAIMAI_BACK_URL, MAIMAI_URLS } from '@/lib/games/maimai/consts';
+import { MAIMAI_BACK_URL, MAIMAI_INTL_MAINTENANCE, MAIMAI_URLS } from '@/lib/games/maimai/consts';
 import type { SegaAuthConfig } from '@/lib/shared/sega-auth';
 import { ensureSegaSession, loginSega } from '@/lib/shared/sega-auth';
 
@@ -7,6 +7,7 @@ const MAIMAI_AUTH_CONFIG: SegaAuthConfig = {
   redirectUrl: `${MAIMAI_URLS.intl}/`,
   backUrl: MAIMAI_BACK_URL,
   allowedCookies: ['clal', '_t', 'userId', 'AWSALBTG', 'AWSALBTGCORS'],
+  maintenance: MAIMAI_INTL_MAINTENANCE,
 };
 
 export function loginMaimaiIntl(segaId: string, password: string): Promise<string> {

@@ -29,3 +29,13 @@ export class ParseError extends GameError {
     this.name = 'ParseError';
   }
 }
+
+export class MaintenanceError extends GameError {
+  constructor(
+    message: string,
+    public retryAfterSeconds?: number
+  ) {
+    super(message, 'MAINTENANCE', 503);
+    this.name = 'MaintenanceError';
+  }
+}
