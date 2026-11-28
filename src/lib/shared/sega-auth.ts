@@ -1,7 +1,7 @@
 import { AuthError, GameError } from '@/lib/errors';
 import { DEFAULT_HEADERS, SEGA_AUTH_GATEWAY_URL } from '@/lib/shared/consts';
 import { cookieBag, findCookie, mergeCookies, parseCookies } from '@/lib/shared/cookies';
-import { followRedirects } from '@/lib/shared/http';
+import { followRedirects, upstreamFetch } from '@/lib/shared/http';
 
 export interface SegaAuthConfig {
   /** e.g. 'maimaidxex', 'chuniex' */
@@ -44,14 +44,14 @@ export async function loginSega(
   segaId: string,
   password: string
 ): Promise<string> {
-  const loginPage = await fetch(buildLoginPageUrl(config), {
+  const loginPage = await upstreamFetch(buildLoginPageUrl(config), {
     headers: DEFAULT_HEADERS,
     redirect: 'manual',
   });
   const preCookies = cookieBag(loginPage.headers.getSetCookie());
 
   const body = new URLSearchParams({ sid: segaId, password });
-  const loginRes = await fetch(LOGIN_POST_URL, {
+  const loginRes = await upstreamFetch(LOGIN_POST_URL, {
     method: 'POST',
     headers: {
       ...DEFAULT_HEADERS,
@@ -101,7 +101,7 @@ export async function refreshSegaSession(
     throw new AuthError('clal token not found in cookie');
   }
 
-  const response = await fetch(buildLoginPageUrl(config), {
+  const response = await upstreamFetch(buildLoginPageUrl(config), {
     headers: { ...DEFAULT_HEADERS, Cookie: `clal=${clal}` },
     redirect: 'manual',
   });

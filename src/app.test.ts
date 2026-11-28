@@ -3,6 +3,17 @@ import { describe, expect, it } from 'bun:test';
 import { app } from '@/app';
 
 describe('API routes and documentation', () => {
+  describe('request ids', () => {
+    it.each([
+      ['/does-not-exist', 404],
+      ['/docs/json', 200],
+    ])('GET %s (%i) carries a generated x-request-id', async (path, expected) => {
+      const res = await app.handle(new Request(`http://localhost${path}`));
+      expect(res.status).toBe(expected);
+      expect(res.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    });
+  });
+
   describe('GET /', () => {
     it('redirects to /docs', async () => {
       const res = await app.handle(new Request('http://localhost/'));

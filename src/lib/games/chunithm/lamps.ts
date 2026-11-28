@@ -1,6 +1,7 @@
 import type { Difficulty } from '@/lib/games/chunithm/consts';
 import { chunithmFetch } from '@/lib/games/chunithm/http';
 import { capitalizeDifficulty, parseChunithmRatingList } from '@/lib/games/chunithm/parser/rating';
+import { logger } from '@/lib/shared/logger';
 
 export interface ChunithmLampRecord {
   combo: string | null;
@@ -43,8 +44,9 @@ export async function fetchChunithmDifficultyLamps(
             chain: record.chain,
           });
         }
-      } catch {
+      } catch (err) {
         // Non-fatal: if difficulty fetch fails, lamps for this difficulty remain null
+        logger.warn({ err, difficulty: diff }, 'chunithm lamps fetch failed');
       }
     })
   );
