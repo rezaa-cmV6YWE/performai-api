@@ -91,8 +91,8 @@ export const FS_ICON_FILES: Record<string, string | undefined> = {
   none: undefined,
   fs: 'fs',
   'fs+': 'fsp',
-  fdx: 'fsd',
-  'fdx+': 'fsdp',
+  fdx: 'fdx',
+  'fdx+': 'fdxp',
   sync: 'sync',
 };
 
