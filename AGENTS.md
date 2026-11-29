@@ -48,10 +48,10 @@ Compact orientation for coding sessions on `performai-api`.
 3. `GET /docs/json`: OpenAPI specification in JSON format.
 4. `POST /v1/intl/maimai/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
 5. `GET /v1/intl/maimai/profile`: Requires `x-maimai-cookie` header. Fetches player profile data.
-6. `GET /v1/intl/maimai/rating`: Requires `x-maimai-cookie` header. Calculates Best 50 rating breakdown.
+6. `GET /v1/intl/maimai/rating`: Requires `x-maimai-cookie` header. Calculates New 15 + Old 35 rating breakdown (50 songs total).
 7. `POST /v1/intl/chunithm/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
 8. `GET /v1/intl/chunithm/profile`: Requires `x-chunithm-cookie` header. Fetches player profile data.
-9. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates Old 30 (Best 30) and New 20 rating breakdown (50 songs total).
+9. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates New 20 + Old 30 rating breakdown (50 songs total).
 
 ## Architecture & Subsystems
 
@@ -64,14 +64,14 @@ Compact orientation for coding sessions on `performai-api`.
 - **Chunithm lamps (`src/lib/games/chunithm/lamps.ts`):** Fetches per-difficulty record pages to fill combo/chain lamps missing from the rating pages.
 - **Shared Cookie handling (`src/lib/shared/cookies.ts`):** Custom Set-Cookie parser, cookie bag formatter, and cookie merger avoiding library bugs with comma-containing cookie values (e.g. `Expires`).
 - **Shared HTTP client (`src/lib/shared/http.ts`):** `followRedirects` (redirect chasing, cookie jar preservation, `User-Agent`, auth-redirect detection), `createGameFetch(referer)` factory for per-game fetchers, and `assertResponsesOk(game, responses)` (401/403 → `AuthError`, other non-ok → `FetchError` with upstream status).
-- **Chunithm Rating calculation (`src/lib/games/chunithm/rating/calculator.ts`):** Exact rating formulas mapping score and internal level to individual song rating, and aggregating Old 30 (Best 30) and New 20 (divided by 50) into the overall player rating.
+- **Chunithm Rating calculation (`src/lib/games/chunithm/rating/calculator.ts`):** Exact rating formulas mapping score and internal level to individual song rating, and aggregating New 20 + Old 30 (divided by 50) into the overall player rating.
 - **Chunithm OtogeDB Integration (`src/lib/games/chunithm/songs/otoge-db.ts`):** Fetches song metadata from OtogeDB (`music-ex-intl.json`) matching song `id` directly to Chunithm-Net's `idx`, resolving chart internal levels and jacket images.
-- **Chunithm Rating parser (`src/lib/games/chunithm/parser/rating.ts`):** Scrapes Best 30 / Old 30 and New 20 entries (`id`, `difficulty`, `score`, `title`) from Chunithm-net HTML.
+- **Chunithm Rating parser (`src/lib/games/chunithm/parser/rating.ts`):** Scrapes New 20 and Old 30 entries (`id`, `difficulty`, `score`, `title`) from Chunithm-net HTML.
 - **Profile parser (`src/lib/games/maimai/parser/profile.ts`):** Scrapes player details (rating, title, stars, counts) and collection items (nameplate and frame) from HTML using Cheerio selectors.
 - **Chunithm Profile parser (`src/lib/games/chunithm/parser/profile.ts`):** Scrapes Chunithm player details (rating, highest rating, level, reborn, overpower, titles, character, frame, team with emblem, play count, currency) and collection items (nameplate) from HTML using Cheerio selectors.
 - **Score parser (`src/lib/games/maimai/parser/scores.ts`):** Scrapes score cards across all 5 difficulties (`basic`, `advanced`, `expert`, `master`, `remaster`).
 - **Name normalizer (`src/lib/games/maimai/parser/name.ts`):** Converts full-width Japanese characters to ASCII (NFKC), normalizes whitespace, and extracts URL basenames.
-- **Rating calculation (`src/lib/games/maimai/rating/calculator.ts`):** Accuracy factor table, AP bonus (+1 on version >= 25), Best 50 selection (15 new + 35 old songs).
+- **Rating calculation (`src/lib/games/maimai/rating/calculator.ts`):** Accuracy factor table, AP bonus (+1 on version >= 25), New 15 + Old 35 selection.
 - **OtogeDB Integration (`src/lib/games/maimai/songs/otoge-db.ts`):** Fetches and matches chart metadata from OtogeDB (`music-ex-intl.json`), maps version codes to internal numbers, and detects current version based on release dates.
 - **Asset resolution (`src/lib/games/maimai/assets.ts`):** Resolves absolute URLs for jackets, FC/FS combo badges, and rating tier plates.
 - **HTTP clients (`src/lib/games/{maimai,chunithm}/http.ts`):** `maimaiFetch` / `chunithmFetch` built with `createGameFetch` and the game's `Referer`.

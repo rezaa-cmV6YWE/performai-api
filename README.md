@@ -8,7 +8,7 @@ art by: [@Resetovo](https://x.com/Resetovo/status/1946531307456249995?s=20)
 
 Scraper and rating calculation API for SEGA arcade rhythm games (maimai, CHUNITHM, O.N.G.E.K.I). Standalone Bun backend built with **Elysia + Zod + Cheerio**.
 
-Currently supports **maimai International (`intl`)** (full authentication, profile, score parsing, Best 50 / DX Rating) and **CHUNITHM International (`intl`)** (login, profile, Best 30 / New 20 Rating). JP and CN servers and other rhythm games are planned.
+Currently supports **maimai International (`intl`)** (full authentication, profile, score parsing, New 15 + Old 35 DX Rating) and **CHUNITHM International (`intl`)** (login, profile, New 20 + Old 30 Rating). JP and CN servers and other rhythm games are planned.
 
 ---
 
@@ -97,10 +97,10 @@ Base path: `/v1/:server/:game`
 | :----- | :-------------------------- | :------------------ | :--------------------------------------------------------------- |
 | `POST` | `/v1/intl/maimai/login`     | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
 | `GET`  | `/v1/intl/maimai/profile`   | `x-maimai-cookie`   | Player profile (rating, title, stars, nameplate, frame)          |
-| `GET`  | `/v1/intl/maimai/rating`    | `x-maimai-cookie`   | Best 50 rating breakdown (15 new + 35 old)                       |
+| `GET`  | `/v1/intl/maimai/rating`    | `x-maimai-cookie`   | New 15 + Old 35 rating breakdown                                 |
 | `POST` | `/v1/intl/chunithm/login`   | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
 | `GET`  | `/v1/intl/chunithm/profile` | `x-chunithm-cookie` | Player profile (rating, level, overpower, team, nameplate…)      |
-| `GET`  | `/v1/intl/chunithm/rating`  | `x-chunithm-cookie` | Best 30 + New 20 rating breakdown, with combo/chain lamps        |
+| `GET`  | `/v1/intl/chunithm/rating`  | `x-chunithm-cookie` | New 20 + Old 30 rating breakdown, with combo/chain lamps         |
 
 ### Responses
 
@@ -127,10 +127,10 @@ Every response carries an `x-request-id` header.
 
 | Server | Game       | Status    | Current response                                 |
 | :----- | :--------- | :-------- | :----------------------------------------------- |
-| `intl` | `maimai`   | Supported | Login, profile, and rating / Best 50             |
+| `intl` | `maimai`   | Supported | Login, profile, and rating / New 15 + Old 35     |
 | `jp`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
 | `cn`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
-| `intl` | `chunithm` | Supported | Login, profile, and rating / Best 30 & New 20    |
+| `intl` | `chunithm` | Supported | Login, profile, and rating / New 20 + Old 30     |
 | `jp`   | `chunithm` | Planned   | `422 VALIDATION_ERROR` (only `intl` is accepted) |
 | any    | `ongeki`   | Planned   | `404 NOT_FOUND` (no routes yet)                  |
 
@@ -157,13 +157,13 @@ src/
     └── games/
         ├── chunithm/
         │   ├── parser/                # Profile and rating HTML parsers
-        │   ├── rating/                # Rating calculation (Best 30 / New 20)
+        │   ├── rating/                # Rating calculation (New 20 + Old 30)
         │   ├── songs/                 # OtogeDB data fetching and matching
         │   ├── lamps.ts               # Combo/chain lamps from per-difficulty record pages
         │   └── assets.ts, auth.ts, consts.ts, http.ts
         └── maimai/
             ├── parser/                # Name normalization, profile, and score parsers
-            ├── rating/                # Rating formulas, AP bonus, Best 50 ranking
+            ├── rating/                # Rating formulas, AP bonus, New 15 + Old 35 selection
             ├── songs/                 # OtogeDB data fetching and matching
             └── assets.ts, auth.ts, consts.ts, http.ts
 ```

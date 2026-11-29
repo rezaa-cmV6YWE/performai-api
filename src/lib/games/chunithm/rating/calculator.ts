@@ -50,9 +50,9 @@ export function calculateSongRating(
 }
 
 export function computeTotalRating(
-  oldRatingScores: readonly number[],
-  newRatingScores: readonly number[]
+  newRatingScores: readonly number[],
+  oldRatingScores: readonly number[]
 ): number {
-  const sum = [...oldRatingScores, ...newRatingScores].reduce((acc, r) => acc + r, 0);
+  const sum = [...newRatingScores, ...oldRatingScores].reduce((acc, r) => acc + r, 0);
   return Math.floor((sum / 50) * 100) / 100;
 }

@@ -56,11 +56,11 @@ describe('Chunithm rating calculator', () => {
   });
 
   describe('computeTotalRating', () => {
-    it('computes average across 50 slots (old 30 + new 20) floored to 2 decimal places', () => {
-      const best30 = Array(30).fill(16.0);
-      const new20 = Array(20).fill(15.5);
-      // (30 * 16.0 + 20 * 15.5) / 50 = 790 / 50 = 15.80
-      expect(computeTotalRating(best30, new20)).toBe(15.8);
+    it('computes average across 50 slots (new 20 + old 30) floored to 2 decimal places', () => {
+      const newRatingScores = Array(20).fill(15.5);
+      const oldRatingScores = Array(30).fill(16.0);
+      // (20 * 15.5 + 30 * 16.0) / 50 = 790 / 50 = 15.80
+      expect(computeTotalRating(newRatingScores, oldRatingScores)).toBe(15.8);
     });
 
     it('handles empty lists', () => {

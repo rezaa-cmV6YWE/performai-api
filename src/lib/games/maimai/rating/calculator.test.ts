@@ -102,7 +102,7 @@ function makeScore(
 }
 
 describe('computeRatingSongs', () => {
-  it('splits new and old songs at versionThreshold and caps at 15 new / 35 old', () => {
+  it('splits new and old songs at versionThreshold and caps at new 15 / old 35', () => {
     const scores: RatedScore[] = [];
     for (let i = 1; i <= 20; i++) {
       scores.push(makeScore({ songName: `New ${i}`, addedVersion: 25, rating: 300 + i }));
