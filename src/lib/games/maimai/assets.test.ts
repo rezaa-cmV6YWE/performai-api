@@ -40,34 +40,31 @@ describe('getIconUrl', () => {
   it('returns null for undefined', () => {
     expect(getIconUrl(undefined)).toBeNull();
   });
+
+  it('returns null for empty string', () => {
+    expect(getIconUrl('')).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
 // getFcImageUrl
 // ---------------------------------------------------------------------------
 
+const IMG = 'https://maimaidx-eng.com/maimai-mobile/img';
+
 describe('getFcImageUrl', () => {
-  it('returns ap+ URL', () => {
-    expect(getFcImageUrl('ap+')).toContain('music_icon_app.png');
+  it.each([
+    ['ap+', 'music_icon_app.png'],
+    ['ap', 'music_icon_ap.png'],
+    ['fc+', 'music_icon_fcp.png'],
+    ['fc', 'music_icon_fc.png'],
+  ] as const)('%s → %s', (fc, file) => {
+    expect(getFcImageUrl(fc)).toBe(`${IMG}/${file}`);
   });
 
-  it('returns ap URL', () => {
-    expect(getFcImageUrl('ap')).toContain('music_icon_ap.png');
-  });
-
-  it('returns fc+ URL', () => {
-    expect(getFcImageUrl('fc+')).toContain('music_icon_fcp.png');
-  });
-
-  it('returns fc URL', () => {
-    expect(getFcImageUrl('fc')).toContain('music_icon_fc.png');
-  });
-
-  it('returns null for "none"', () => {
+  it('returns null for null, "none" and unknown values', () => {
+    expect(getFcImageUrl(null)).toBeNull();
     expect(getFcImageUrl('none')).toBeNull();
-  });
-
-  it('returns null for unknown fc value', () => {
     expect(getFcImageUrl('unknown')).toBeNull();
   });
 });
@@ -77,31 +74,19 @@ describe('getFcImageUrl', () => {
 // ---------------------------------------------------------------------------
 
 describe('getFsImageUrl', () => {
-  it('returns fdx+ URL', () => {
-    expect(getFsImageUrl('fdx+')).toContain('music_icon_fdxp.png');
+  it.each([
+    ['fdx+', 'music_icon_fdxp.png'],
+    ['fdx', 'music_icon_fdx.png'],
+    ['fs+', 'music_icon_fsp.png'],
+    ['fs', 'music_icon_fs.png'],
+    ['sync', 'music_icon_sync.png'],
+  ] as const)('%s → %s', (fs, file) => {
+    expect(getFsImageUrl(fs)).toBe(`${IMG}/${file}`);
   });
 
-  it('returns fdx URL', () => {
-    expect(getFsImageUrl('fdx')).toContain('music_icon_fdx.png');
-  });
-
-  it('returns fs+ URL', () => {
-    expect(getFsImageUrl('fs+')).toContain('music_icon_fsp.png');
-  });
-
-  it('returns fs URL', () => {
-    expect(getFsImageUrl('fs')).toContain('music_icon_fs.png');
-  });
-
-  it('returns sync URL', () => {
-    expect(getFsImageUrl('sync')).toContain('music_icon_sync.png');
-  });
-
-  it('returns null for "none"', () => {
+  it('returns null for null, "none" and unknown values', () => {
+    expect(getFsImageUrl(null)).toBeNull();
     expect(getFsImageUrl('none')).toBeNull();
-  });
-
-  it('returns null for unknown fs value', () => {
     expect(getFsImageUrl('unknown')).toBeNull();
   });
 });
@@ -111,65 +96,41 @@ describe('getFsImageUrl', () => {
 // ---------------------------------------------------------------------------
 
 describe('getRatingBadgeUrl', () => {
-  it('returns kiwami badge for rating >= 16000 on version >= 26 (CiRCLE PLUS)', () => {
-    expect(getRatingBadgeUrl(16200, 26)).toContain('rating_kiwami.png');
-    expect(getRatingBadgeUrl(16000, 26)).toContain('rating_kiwami.png');
+  it('returns the kiwami badge from 16000 on version >= 26 (CiRCLE PLUS)', () => {
+    expect(getRatingBadgeUrl(16200, 26)).toBe(`${IMG}/rating_kiwami.png`);
+    expect(getRatingBadgeUrl(16000, 26)).toBe(`${IMG}/rating_kiwami.png`);
+    expect(getRatingBadgeUrl(16000, 27)).toBe(`${IMG}/rating_kiwami.png`);
   });
 
-  it('does NOT return kiwami for versions < 26', () => {
-    // 16200 on version 25 → falls through to rainbow (>=15000)
-    expect(getRatingBadgeUrl(16200, 25)).toContain('rating_rainbow.png');
-    expect(getRatingBadgeUrl(16200, 20)).toContain('rating_rainbow.png');
+  it('does NOT return kiwami below 16000 or on versions < 26', () => {
+    expect(getRatingBadgeUrl(15999, 26)).toBe(`${IMG}/rating_rainbow.png`);
+    expect(getRatingBadgeUrl(16200, 25)).toBe(`${IMG}/rating_rainbow.png`);
+    expect(getRatingBadgeUrl(16200, 20)).toBe(`${IMG}/rating_rainbow.png`);
   });
 
-  it('returns rainbow for rating >= 15000', () => {
-    expect(getRatingBadgeUrl(15200, 26)).toContain('rating_rainbow.png');
-    expect(getRatingBadgeUrl(15000, 26)).toContain('rating_rainbow.png');
-  });
-
-  it('returns platinum for rating >= 14500', () => {
-    expect(getRatingBadgeUrl(14600, 26)).toContain('rating_platinum.png');
-    expect(getRatingBadgeUrl(14500, 26)).toContain('rating_platinum.png');
-  });
-
-  it('returns gold for rating >= 14000', () => {
-    expect(getRatingBadgeUrl(14100, 26)).toContain('rating_gold.png');
-    expect(getRatingBadgeUrl(14000, 26)).toContain('rating_gold.png');
-  });
-
-  it('returns silver for rating >= 13000', () => {
-    expect(getRatingBadgeUrl(13100, 26)).toContain('rating_silver.png');
-    expect(getRatingBadgeUrl(13000, 26)).toContain('rating_silver.png');
-  });
-
-  it('returns bronze for rating >= 12000', () => {
-    expect(getRatingBadgeUrl(12100, 26)).toContain('rating_bronze.png');
-    expect(getRatingBadgeUrl(12000, 26)).toContain('rating_bronze.png');
-  });
-
-  it('returns purple for rating >= 10000', () => {
-    expect(getRatingBadgeUrl(10500, 26)).toContain('rating_purple.png');
-    expect(getRatingBadgeUrl(10000, 26)).toContain('rating_purple.png');
-  });
-
-  it('returns red for rating >= 7000', () => {
-    expect(getRatingBadgeUrl(7500, 26)).toContain('rating_red.png');
-    expect(getRatingBadgeUrl(7000, 26)).toContain('rating_red.png');
-  });
-
-  it('returns orange for rating >= 4000', () => {
-    expect(getRatingBadgeUrl(4500, 26)).toContain('rating_orange.png');
-    expect(getRatingBadgeUrl(4000, 26)).toContain('rating_orange.png');
-  });
-
-  it('returns green for rating >= 2000', () => {
-    expect(getRatingBadgeUrl(2500, 26)).toContain('rating_green.png');
-    expect(getRatingBadgeUrl(2000, 26)).toContain('rating_green.png');
-  });
-
-  it('returns blue for rating >= 1', () => {
-    expect(getRatingBadgeUrl(500, 26)).toContain('rating_blue.png');
-    expect(getRatingBadgeUrl(1, 26)).toContain('rating_blue.png');
+  // Lower bound of each tier, and one rating point below it (falls into the tier beneath).
+  it.each([
+    [15000, 'rainbow'],
+    [14999, 'platinum'],
+    [14500, 'platinum'],
+    [14499, 'gold'],
+    [14000, 'gold'],
+    [13999, 'silver'],
+    [13000, 'silver'],
+    [12999, 'bronze'],
+    [12000, 'bronze'],
+    [11999, 'purple'],
+    [10000, 'purple'],
+    [9999, 'red'],
+    [7000, 'red'],
+    [6999, 'orange'],
+    [4000, 'orange'],
+    [3999, 'green'],
+    [2000, 'green'],
+    [1999, 'blue'],
+    [1, 'blue'],
+  ] as const)('rating %i → %s', (rating, name) => {
+    expect(getRatingBadgeUrl(rating, 26)).toBe(`${IMG}/rating_${name}.png`);
   });
 
   it('returns null for rating 0', () => {

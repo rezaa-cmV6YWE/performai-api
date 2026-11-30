@@ -12,6 +12,14 @@ describe('normalizeName', () => {
     expect(normalizeName('a   b   c')).toBe('a b c');
   });
 
+  it('treats ideographic space, tabs and newlines as whitespace', () => {
+    expect(normalizeName('Ａ\u3000Ｂ\n\tC')).toBe('a b c');
+  });
+
+  it('applies NFKC compatibility forms beyond width (circled digit, fullwidth parentheses)', () => {
+    expect(normalizeName('Song ①（Ver.２）')).toBe('song 1(ver.2)');
+  });
+
   it('returns empty string for whitespace-only input', () => {
     expect(normalizeName('   ')).toBe('');
   });
@@ -24,9 +32,12 @@ describe('normalizeName', () => {
     expect(normalizeName('HELLO World')).toBe('hello world');
   });
 
-  it('handles Japanese full-width digits and letters uniformly', () => {
-    // Full-width digits should normalize to ASCII digits
+  it('normalizes full-width digits to ASCII digits', () => {
     expect(normalizeName('１２３')).toBe('123');
+  });
+
+  it('keeps kana and kanji untouched', () => {
+    expect(normalizeName('ゲーム 音楽')).toBe('ゲーム 音楽');
   });
 
   it('preserves numbers and special ASCII punctuation', () => {
@@ -55,6 +66,10 @@ describe('basenameFromUrl', () => {
 
   it('returns undefined for empty string', () => {
     expect(basenameFromUrl('')).toBeUndefined();
+  });
+
+  it('returns the last segment of a nested path', () => {
+    expect(basenameFromUrl('a/b/c.png')).toBe('c.png');
   });
 
   it('returns the filename when URL has no slashes (plain filename)', () => {

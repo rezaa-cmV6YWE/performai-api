@@ -1,17 +1,88 @@
-import { afterEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
 
 import { app } from '@/app';
-import { OTOGEDB_INTL_URL } from '@/lib/games/maimai/consts';
+
+// -- fetch stubbing ---------------------------------------------------------------------------
+
+const realFetch = globalThis.fetch;
+const unmatched: string[] = [];
+
+type Upstream = (url: string) => Response | undefined;
+
+/** Replaces `fetch`; a request `upstream` does not answer fails the test in `afterEach`. */
+function stubFetch(upstream: Upstream) {
+  globalThis.fetch = mock(async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const response = upstream(url);
+    if (!response) {
+      unmatched.push(`${init.method ?? 'GET'} ${url}`);
+      throw new Error(`unexpected upstream request: ${url}`);
+    }
+    return response;
+  }) as unknown as typeof fetch;
+}
+
+// Nothing may leave the process unless a test says what answers it.
+beforeEach(() => {
+  stubFetch(() => undefined);
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  setSystemTime();
+  expect(unmatched.splice(0)).toEqual([]);
+});
+
+// -- helpers ----------------------------------------------------------------------------------
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+interface ErrorBody {
+  error: { code: string; message: string };
+}
+
+type Game = 'maimai' | 'chunithm';
+
+type Route = 'login' | 'profile' | 'rating' | 'stats';
+
+const COOKIE_HEADERS: Record<Game, string> = {
+  maimai: 'x-maimai-cookie',
+  chunithm: 'x-chunithm-cookie',
+};
+
+/** A request to `/v1/<server>/<game>/<route>` that is valid apart from the server. */
+function requestFor(game: Game, server: string, route: Route): Request {
+  const url = `http://localhost/v1/${server}/${game}/${route}`;
+  if (route === 'login') {
+    return new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ segaId: 'user', password: 'pw' }),
+    });
+  }
+  return new Request(url, { headers: { [COOKIE_HEADERS[game]]: 'dummy-cookie' } });
+}
+
+// -- request ids, redirect and documentation --------------------------------------------------
 
 describe('API routes and documentation', () => {
   describe('request ids', () => {
     it.each([
-      ['/does-not-exist', 404],
       ['/docs/json', 200],
+      ['/does-not-exist', 404],
+      ['/v1/intl/maimai/profile', 422],
     ])('GET %s (%i) carries a generated x-request-id', async (path, expected) => {
       const res = await app.handle(new Request(`http://localhost${path}`));
       expect(res.status).toBe(expected);
-      expect(res.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+      expect(res.headers.get('x-request-id')).toMatch(UUID_V4);
+    });
+
+    it('uses a different id for every request', async () => {
+      const [first, second] = await Promise.all([
+        app.handle(new Request('http://localhost/does-not-exist')),
+        app.handle(new Request('http://localhost/does-not-exist')),
+      ]);
+      expect(first.headers.get('x-request-id')).not.toBe(second.headers.get('x-request-id'));
     });
   });
 
@@ -24,342 +95,454 @@ describe('API routes and documentation', () => {
   });
 
   describe('OpenAPI specification endpoints', () => {
-    it('GET /docs/json returns valid OpenAPI JSON spec', async () => {
+    interface Parameter {
+      name: string;
+      in: string;
+      required?: boolean;
+      schema: unknown;
+    }
+
+    interface Spec {
+      openapi: string;
+      info: { title: string; version: string };
+      paths: Record<string, Record<string, { parameters: Parameter[] }>>;
+    }
+
+    async function getSpec() {
       const res = await app.handle(new Request('http://localhost/docs/json'));
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toContain('application/json');
+      return (await res.json()) as Spec;
+    }
 
-      const text = await res.text();
-      expect(text).toContain('openapi');
-      expect(text).toContain('performai API');
-      expect(text).toContain('/v1/{server}/maimai/login');
-      expect(text).toContain('/v1/{server}/maimai/profile');
-      expect(text).toContain('/v1/{server}/maimai/rating');
-      expect(text).toContain('/v1/{server}/maimai/stats');
-      // Query schema conversion: @elysiajs/openapi drops it silently on failure.
-      expect(text).toContain('prism-plus');
-      expect(text).toContain('/v1/{server}/chunithm/login');
-      expect(text).toContain('/v1/{server}/chunithm/profile');
-      expect(text).toContain('/v1/{server}/chunithm/rating');
+    it('GET /docs/json describes the API', async () => {
+      const spec = await getSpec();
+      expect(spec.openapi).toMatch(/^3\.\d+\.\d+$/);
+      expect(spec.info).toMatchObject({ title: 'performai API', version: '1.0.0' });
+    });
+
+    it('documents every public route and method, and not the redirect from /', async () => {
+      const spec = await getSpec();
+      const documented = Object.fromEntries(
+        Object.entries(spec.paths).map(([path, operations]) => [path, Object.keys(operations)])
+      );
+      expect(documented).toEqual({
+        '/v1/{server}/maimai/login': ['post'],
+        '/v1/{server}/maimai/profile': ['get'],
+        '/v1/{server}/maimai/rating': ['get'],
+        '/v1/{server}/maimai/stats': ['get'],
+        '/v1/{server}/chunithm/login': ['post'],
+        '/v1/{server}/chunithm/profile': ['get'],
+        '/v1/{server}/chunithm/rating': ['get'],
+      });
+    });
+
+    it.each([
+      ['/v1/{server}/maimai/profile', 'x-maimai-cookie'],
+      ['/v1/{server}/maimai/rating', 'x-maimai-cookie'],
+      ['/v1/{server}/maimai/stats', 'x-maimai-cookie'],
+      ['/v1/{server}/chunithm/profile', 'x-chunithm-cookie'],
+      ['/v1/{server}/chunithm/rating', 'x-chunithm-cookie'],
+    ])('documents %s as requiring the %s header', async (path, header) => {
+      const spec = await getSpec();
+      expect(spec.paths[path].get.parameters).toContainEqual(
+        expect.objectContaining({ name: header, in: 'header', required: true })
+      );
+    });
+
+    // @elysiajs/openapi drops a query schema it cannot convert, without an error. The stats
+    // description mentions `prism-plus` too, so look at the parameter schemas themselves.
+    it('documents the stats version and difficulty filters with their allowed values', async () => {
+      const spec = await getSpec();
+      const query = spec.paths['/v1/{server}/maimai/stats'].get.parameters.filter(
+        (parameter) => parameter.in === 'query'
+      );
+      expect(query.map(({ name, required }) => [name, required])).toEqual([
+        ['version', false],
+        ['difficulty', false],
+      ]);
+      const [version, difficulty] = query.map(({ schema }) => JSON.stringify(schema));
+      expect(version).toContain('"prism-plus"');
+      expect(difficulty).toContain('"remaster"');
     });
   });
 
   describe('Scalar API reference endpoints', () => {
-    it('GET /docs returns 200 HTML with Scalar UI reference', async () => {
+    it('GET /docs returns the Scalar page, which points at a working OpenAPI document', async () => {
       const res = await app.handle(new Request('http://localhost/docs'));
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toContain('text/html');
+
+      const html = await res.text();
+      const configuration = /data-configuration='([^']*)'/.exec(html)?.[1];
+      expect(configuration).toBeString();
+      const scalar: { url: string } = JSON.parse(String(configuration));
+      // The page lives at /docs, so the document URL resolves relative to that.
+      const spec = await app.handle(new Request(new URL(scalar.url, 'http://localhost/docs').href));
+      expect(spec.status).toBe(200);
+      expect(spec.headers.get('content-type')).toContain('application/json');
     });
   });
+
+  // -- request validation and routing ---------------------------------------------------------
 
   describe('Route validation and not-implemented handlers', () => {
-    it('POST /v1/intl/maimai/login fails on missing credentials', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/intl/maimai/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        })
+    describe('session cookie header', () => {
+      const endpoints: [Game, Route][] = [
+        ['maimai', 'profile'],
+        ['maimai', 'rating'],
+        ['maimai', 'stats'],
+        ['chunithm', 'profile'],
+        ['chunithm', 'rating'],
+      ];
+
+      it.each(endpoints)('%s %s fails on a missing cookie header', async (game, route) => {
+        const res = await app.handle(new Request(`http://localhost/v1/intl/${game}/${route}`));
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as ErrorBody;
+        expect(body.error.code).toBe('VALIDATION_ERROR');
+      });
+
+      it.each(endpoints)('%s %s fails on an empty cookie header', async (game, route) => {
+        const res = await app.handle(
+          new Request(`http://localhost/v1/intl/${game}/${route}`, {
+            headers: { [COOKIE_HEADERS[game]]: '' },
+          })
+        );
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as ErrorBody;
+        expect(body.error.code).toBe('VALIDATION_ERROR');
+      });
+    });
+
+    describe('login body', () => {
+      const bodies: [string, unknown][] = [
+        ['an empty object', {}],
+        ['a missing password', { segaId: 'user' }],
+        ['a missing segaId', { password: 'pw' }],
+        ['an empty segaId', { segaId: '', password: 'pw' }],
+        ['an empty password', { segaId: 'user', password: '' }],
+        ['a non-string segaId', { segaId: 1, password: 'pw' }],
+      ];
+
+      const cases = (['maimai', 'chunithm'] as const).flatMap((game) =>
+        bodies.map(([name, body]) => [game, name, body] as const)
       );
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
 
-    it('POST /v1/jp/maimai/login returns 501 NOT_IMPLEMENTED', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/maimai/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ segaId: 'user', password: 'pwd' }),
-        })
+      it.each(cases)('%s login fails on %s', async (game, _name, body) => {
+        const res = await app.handle(
+          new Request(`http://localhost/v1/intl/${game}/login`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        );
+        expect(res.status).toBe(422);
+        const parsed = (await res.json()) as ErrorBody;
+        expect(parsed.error.code).toBe('VALIDATION_ERROR');
+      });
+
+      it.each(['maimai', 'chunithm'])('%s login fails without a body', async (game) => {
+        const res = await app.handle(
+          new Request(`http://localhost/v1/intl/${game}/login`, { method: 'POST' })
+        );
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as ErrorBody;
+        expect(body.error.code).toBe('VALIDATION_ERROR');
+      });
+
+      it.each(['maimai', 'chunithm'])(
+        '%s login returns 400 BAD_REQUEST on malformed JSON',
+        async (game) => {
+          const res = await app.handle(
+            new Request(`http://localhost/v1/intl/${game}/login`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: '{bad',
+            })
+          );
+          expect(res.status).toBe(400);
+          expect(await res.json()).toEqual({
+            error: { code: 'BAD_REQUEST', message: 'malformed request body' },
+          });
+        }
       );
-      expect(res.status).toBe(501);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('NOT_IMPLEMENTED');
     });
 
-    it('GET /v1/intl/maimai/profile fails on missing x-maimai-cookie header', async () => {
-      const res = await app.handle(new Request('http://localhost/v1/intl/maimai/profile'));
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
+    describe('validation error messages', () => {
+      it('name the failing body field without echoing the submitted password', async () => {
+        const res = await app.handle(
+          new Request('http://localhost/v1/intl/maimai/login', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ segaId: '', password: 'hunter2-secret' }),
+          })
+        );
+        expect(res.status).toBe(422);
+        const { message } = ((await res.json()) as ErrorBody).error;
+        expect(message).toContain('body segaId:');
+        expect(message).not.toContain('hunter2-secret');
+      });
+
+      it('name the missing header without echoing the other request headers', async () => {
+        const res = await app.handle(
+          new Request('http://localhost/v1/intl/chunithm/profile', {
+            headers: { authorization: 'Bearer header-secret', cookie: 'clal=cookie-secret' },
+          })
+        );
+        expect(res.status).toBe(422);
+        const { message } = ((await res.json()) as ErrorBody).error;
+        expect(message).toContain('headers x-chunithm-cookie:');
+        expect(message).not.toContain('header-secret');
+        expect(message).not.toContain('cookie-secret');
+      });
     });
 
-    it('GET /v1/jp/maimai/profile returns 501 NOT_IMPLEMENTED', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/maimai/profile', {
-          headers: { 'x-maimai-cookie': 'dummy-cookie' },
-        })
+    describe('server parameter', () => {
+      const routes: Route[] = ['login', 'profile', 'rating', 'stats'];
+
+      const unsupported = ['jp', 'cn'].flatMap((server) =>
+        routes.map((route) => [server, route] as const)
       );
-      expect(res.status).toBe(501);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('NOT_IMPLEMENTED');
-    });
 
-    it('GET /v1/intl/maimai/rating fails on missing x-maimai-cookie header', async () => {
-      const res = await app.handle(new Request('http://localhost/v1/intl/maimai/rating'));
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET /v1/jp/maimai/rating returns 501 NOT_IMPLEMENTED', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/maimai/rating', {
-          headers: { 'x-maimai-cookie': 'dummy-cookie' },
-        })
+      it.each(unsupported)(
+        'maimai on %s: %s returns 501 NOT_IMPLEMENTED',
+        async (server, route) => {
+          const res = await app.handle(requestFor('maimai', server, route));
+          expect(res.status).toBe(501);
+          expect(await res.json()).toEqual({
+            error: {
+              code: 'NOT_IMPLEMENTED',
+              message: `server '${server}' not yet supported for maimai`,
+            },
+          });
+        }
       );
-      expect(res.status).toBe(501);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('NOT_IMPLEMENTED');
+
+      const invalid = [
+        ...routes.map((route) => ['maimai', 'xx', route] as const),
+        ...['jp', 'cn', 'xx'].flatMap((server) =>
+          (['login', 'profile', 'rating'] as const).map(
+            (route) => ['chunithm', server, route] as const
+          )
+        ),
+      ];
+
+      it.each(invalid)('%s on %s: %s returns 422 VALIDATION_ERROR', async (game, server, route) => {
+        const res = await app.handle(requestFor(game, server, route));
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as ErrorBody;
+        expect(body.error.code).toBe('VALIDATION_ERROR');
+      });
     });
 
-    it('POST /v1/intl/chunithm/login fails on missing credentials', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/intl/chunithm/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        })
-      );
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('POST /v1/jp/chunithm/login returns 422 for invalid server', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/chunithm/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ segaId: 'user', password: 'pwd' }),
-        })
-      );
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET /v1/intl/chunithm/profile fails on missing x-chunithm-cookie header', async () => {
-      const res = await app.handle(new Request('http://localhost/v1/intl/chunithm/profile'));
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET /v1/jp/chunithm/profile returns 422 for invalid server', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/chunithm/profile', {
-          headers: { 'x-chunithm-cookie': 'dummy-cookie' },
-        })
-      );
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET /v1/intl/chunithm/rating fails on missing x-chunithm-cookie header', async () => {
-      const res = await app.handle(new Request('http://localhost/v1/intl/chunithm/rating'));
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET /v1/jp/chunithm/rating returns 422 for invalid server', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/chunithm/rating', {
-          headers: { 'x-chunithm-cookie': 'dummy-cookie' },
-        })
-      );
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('GET unknown route returns 404 NOT_FOUND', async () => {
-      const res = await app.handle(new Request('http://localhost/does-not-exist'));
-      expect(res.status).toBe(404);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('NOT_FOUND');
-    });
-
-    it('POST /v1/intl/maimai/login returns 400 BAD_REQUEST on malformed JSON', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/intl/maimai/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{bad',
-        })
-      );
-      expect(res.status).toBe(400);
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('BAD_REQUEST');
-    });
-  });
-
-  describe('upstream maintenance', () => {
-    const originalFetch = globalThis.fetch;
-
-    afterEach(() => {
-      globalThis.fetch = originalFetch;
-      setSystemTime();
-    });
-
-    it('GET /v1/intl/maimai/profile returns 503 MAINTENANCE with Retry-After', async () => {
-      setSystemTime(new Date('2026-09-08T01:30:00+09:00'));
-      globalThis.fetch = mock(
-        async () => new Response('Sorry, servers are under maintenance.', { status: 503 })
-      ) as unknown as typeof fetch;
-
-      const res = await app.handle(
-        new Request('http://localhost/v1/intl/maimai/profile', {
-          headers: { 'x-maimai-cookie': '_t=abc; userId=1' },
-        })
-      );
-      expect(res.status).toBe(503);
-      expect(res.headers.get('retry-after')).toBe('1800');
-      const body = (await res.json()) as { error: { code: string; message: string } };
-      expect(body.error.code).toBe('MAINTENANCE');
-      expect(body.error.message).toBe(
-        'maimai DX NET is under scheduled maintenance (01:00-02:00 JST)'
+    describe('unknown routes', () => {
+      it.each(['/does-not-exist', '/v1/intl/ongeki/profile'])(
+        'GET %s returns 404 NOT_FOUND',
+        async (path) => {
+          const res = await app.handle(new Request(`http://localhost${path}`));
+          expect(res.status).toBe(404);
+          expect(res.headers.get('content-type')).toContain('application/json');
+          expect(await res.json()).toEqual({
+            error: { code: 'NOT_FOUND', message: 'route not found' },
+          });
+        }
       );
     });
   });
 
-  describe('GET /v1/intl/maimai/stats', () => {
-    const originalFetch = globalThis.fetch;
+  // -- failures of the SEGA sites -------------------------------------------------------------
 
-    const otogeDb = [
-      {
-        title: 'Song A',
-        version: '25000',
-        dx_lev_mas_i: '14.7',
-        date_intl_added: '20250101',
+  describe('upstream failures', () => {
+    // Fixed instants on a Tuesday (JST): maimai DX NET's window is 01:00-02:00, CHUNITHM-NET's
+    // is 04:00-07:00.
+    const SITES = {
+      maimai: {
+        scheduled: {
+          at: '2026-09-08T01:30:00+09:00',
+          retryAfter: '1800',
+          message: 'maimai DX NET is under scheduled maintenance (01:00-02:00 JST)',
+        },
+        emergency: {
+          at: '2026-09-08T12:00:00+09:00',
+          message: 'maimai DX NET is under maintenance',
+        },
       },
-      { title: 'Song B', version: '26500', lev_mas_i: '13.2', date_intl_added: '20250101' },
-      { title: 'Song C', lev_mas_i: '12.0', date_intl_added: '20250101' },
+      chunithm: {
+        scheduled: {
+          at: '2026-09-08T05:00:00+09:00',
+          retryAfter: '7200',
+          message: 'CHUNITHM-NET is under scheduled maintenance (04:00-07:00 JST)',
+        },
+        emergency: {
+          at: '2026-09-08T12:00:00+09:00',
+          message: 'CHUNITHM-NET is under maintenance',
+        },
+      },
+    } as const;
+
+    const LOGIN_PAGE = 'https://lng-tgk-aime-gw.am-all.net/common_auth/login?site_id=any';
+    const MAINTENANCE_PAGE = 'https://lng-tgk-aime-gw.am-all.net/common_auth/maintenance.html';
+
+    const OTOGEDB_ORIGIN = 'https://raw.githubusercontent.com/zvuc/otoge-db/';
+
+    const SEGA_ORIGINS = [
+      'https://maimaidx-eng.com/',
+      'https://chunithm-net-eng.com/',
+      'https://lng-tgk-aime-gw.am-all.net/',
     ];
 
-    const masterPage = `
-      <div>
-        <div class="music_master_score_back">
-          <img class="music_kind_icon" src="/img/music_dx.png" />
-          <div class="music_name_block">Song A</div>
-          <div class="music_lv_block">14+</div>
-          <div class="music_score_block">100.5000%</div>
-          <div class="music_score_block">1850 / 2000</div>
-          <img class="h_30" src="/img/music_icon_fdxp.png" />
-          <img class="h_30" src="/img/music_icon_app.png" />
-        </div>
-      </div>
-      <div>
-        <div class="music_master_score_back">
-          <img class="music_kind_icon" src="/img/music_standard.png" />
-          <div class="music_name_block">Song B</div>
-          <div class="music_lv_block">13</div>
-        </div>
-      </div>
-      <div>
-        <div class="music_master_score_back">
-          <img class="music_kind_icon" src="/img/music_standard.png" />
-          <div class="music_name_block">Song C</div>
-          <div class="music_lv_block">12</div>
-        </div>
-      </div>
-    `;
-
-    afterEach(() => {
-      globalThis.fetch = originalFetch;
-    });
-
-    type StatsBody = {
-      data: {
-        summary: {
-          charts: number;
-          played: number;
-          grades: Record<string, number>;
-          combo: Record<string, number>;
-          sync: Record<string, number>;
-        };
-        levels: { level: string; charts: number; played: number }[];
-      };
-    };
-
-    async function getStats(query: string) {
-      globalThis.fetch = mock(async (input: string | URL | Request) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url === OTOGEDB_INTL_URL) return Response.json(otogeDb);
-        if (url.includes('diff=3')) return new Response(masterPage);
-        return new Response('<html></html>');
-      }) as unknown as typeof fetch;
-
-      return app.handle(
-        new Request(`http://localhost/v1/intl/maimai/stats${query}`, {
-          headers: { 'x-maimai-cookie': '_t=abc; userId=1' },
-        })
-      );
+    /** Every SEGA request gets `sega()`; OtogeDB (the rating flows need it) answers normally. */
+    function serveUpstream(sega: () => Response) {
+      stubFetch((url) => {
+        if (url.startsWith(OTOGEDB_ORIGIN)) return Response.json([]);
+        return SEGA_ORIGINS.some((origin) => url.startsWith(origin)) ? sega() : undefined;
+      });
     }
 
-    it('counts every chart of the selected difficulty, played or not', async () => {
-      const res = await getStats('?difficulty=master');
-      expect(res.status).toBe(200);
-      const { data } = (await res.json()) as StatsBody;
-      expect(data.summary).toMatchObject({ charts: 3, played: 1 });
-      expect(data.summary.grades['SSS+']).toBe(1);
-      expect(data.summary.combo['ap+']).toBe(1);
-      expect(data.summary.sync['fdx+']).toBe(1);
-      expect(data.levels.map((l) => l.level)).toEqual(['14+', '13', '12']);
+    const endpoints: [string, Game, Route][] = [
+      ['maimai profile', 'maimai', 'profile'],
+      ['maimai rating', 'maimai', 'rating'],
+      ['maimai stats', 'maimai', 'stats'],
+      ['chunithm profile', 'chunithm', 'profile'],
+      ['chunithm rating', 'chunithm', 'rating'],
+    ];
+
+    describe.each(endpoints)('%s', (_name, game, route) => {
+      const call = (cookie = '_t=abc; userId=1') =>
+        app.handle(
+          new Request(`http://localhost/v1/intl/${game}/${route}`, {
+            headers: { [COOKIE_HEADERS[game]]: cookie },
+          })
+        );
+
+      it('returns 401 AUTH_ERROR when SEGA redirects to the login page', async () => {
+        serveUpstream(() => new Response(null, { status: 302, headers: { location: LOGIN_PAGE } }));
+
+        const res = await call();
+
+        expect(res.status).toBe(401);
+        expect(await res.json()).toEqual({
+          error: { code: 'AUTH_ERROR', message: 'session expired or invalid' },
+        });
+      });
+
+      it.each([401, 403])('returns 401 AUTH_ERROR when SEGA answers HTTP %i', async (status) => {
+        serveUpstream(() => new Response('denied', { status }));
+
+        const res = await call();
+
+        expect(res.status).toBe(401);
+        const body = (await res.json()) as ErrorBody;
+        expect(body.error.code).toBe('AUTH_ERROR');
+        expect(body.error.message).toStartWith('invalid or expired session cookie');
+      });
+
+      it.each([404, 500, 502])('passes SEGA HTTP %i through as FETCH_ERROR', async (status) => {
+        serveUpstream(() => new Response('upstream broke', { status }));
+
+        const res = await call();
+
+        expect(res.status).toBe(status);
+        expect(await res.json()).toEqual({
+          error: { code: 'FETCH_ERROR', message: `${game} returned ${status}` },
+        });
+      });
+
+      it('returns 503 MAINTENANCE with Retry-After during the scheduled window', async () => {
+        setSystemTime(new Date(SITES[game].scheduled.at));
+        serveUpstream(() => new Response('Sorry, servers are under maintenance.', { status: 503 }));
+
+        const res = await call();
+
+        expect(res.status).toBe(503);
+        expect(res.headers.get('retry-after')).toBe(SITES[game].scheduled.retryAfter);
+        expect(res.headers.get('x-request-id')).toMatch(UUID_V4);
+        expect(await res.json()).toEqual({
+          error: { code: 'MAINTENANCE', message: SITES[game].scheduled.message },
+        });
+      });
+
+      it('returns 503 MAINTENANCE without Retry-After outside the scheduled window', async () => {
+        setSystemTime(new Date(SITES[game].emergency.at));
+        serveUpstream(() => new Response('Sorry, servers are under maintenance.', { status: 503 }));
+
+        const res = await call();
+
+        expect(res.status).toBe(503);
+        expect(res.headers.has('retry-after')).toBe(false);
+        expect(await res.json()).toEqual({
+          error: { code: 'MAINTENANCE', message: SITES[game].emergency.message },
+        });
+      });
+
+      it('returns 503 MAINTENANCE when SEGA redirects to its maintenance page', async () => {
+        setSystemTime(new Date(SITES[game].scheduled.at));
+        serveUpstream(
+          () => new Response(null, { status: 302, headers: { location: MAINTENANCE_PAGE } })
+        );
+
+        const res = await call();
+
+        expect(res.status).toBe(503);
+        expect(res.headers.get('retry-after')).toBe(SITES[game].scheduled.retryAfter);
+        expect(await res.json()).toEqual({
+          error: { code: 'MAINTENANCE', message: SITES[game].scheduled.message },
+        });
+      });
+
+      it('returns 401 AUTH_ERROR when the clal token cannot be exchanged for a session', async () => {
+        serveUpstream(() => new Response('<html>login</html>'));
+
+        const res = await call('clal=expired');
+
+        expect(res.status).toBe(401);
+        expect(await res.json()).toEqual({
+          error: { code: 'AUTH_ERROR', message: 'invalid or expired clal token' },
+        });
+      });
+
+      it('returns 503 MAINTENANCE when the gateway is down while exchanging a clal token', async () => {
+        setSystemTime(new Date(SITES[game].scheduled.at));
+        serveUpstream(() => new Response('Sorry, servers are under maintenance.', { status: 503 }));
+
+        const res = await call('clal=token');
+
+        expect(res.status).toBe(503);
+        expect(res.headers.get('retry-after')).toBe(SITES[game].scheduled.retryAfter);
+        expect(await res.json()).toEqual({
+          error: { code: 'MAINTENANCE', message: SITES[game].scheduled.message },
+        });
+      });
+
+      it('hides the cause of an unexpected failure behind a generic 500 INTERNAL_ERROR', async () => {
+        serveUpstream(() => {
+          throw new TypeError('connect ECONNREFUSED 10.0.0.5:443 (cookie _t=secret-token)');
+        });
+
+        const res = await call();
+
+        expect(res.status).toBe(500);
+        expect(await res.json()).toEqual({
+          error: { code: 'INTERNAL_ERROR', message: 'internal error' },
+        });
+      });
     });
 
-    it('filters by version slug', async () => {
-      const res = await getStats('?difficulty=master&version=prism');
-      expect(res.status).toBe(200);
-      const { data } = (await res.json()) as StatsBody;
-      expect(data.summary).toMatchObject({ charts: 1, played: 1 });
-      expect(data.levels.map((l) => l.level)).toEqual(['14+']);
-    });
+    it('extends the maimai maintenance window to 04:00 on Wednesdays', async () => {
+      setSystemTime(new Date('2026-09-09T03:00:00+09:00'));
+      serveUpstream(() => new Response('Sorry, servers are under maintenance.', { status: 503 }));
 
-    it('excludes charts without a known OtogeDB version from version filters', async () => {
-      const res = await getStats('?difficulty=master&version=maimai');
-      expect(res.status).toBe(200);
-      const { data } = (await res.json()) as StatsBody;
-      expect(data.summary).toMatchObject({ charts: 0, played: 0 });
-      expect(data.levels).toEqual([]);
-    });
+      const res = await app.handle(requestFor('maimai', 'intl', 'profile'));
 
-    it('accepts comma-separated filter lists', async () => {
-      const res = await getStats('?difficulty=basic,master&version=circle-plus');
-      expect(res.status).toBe(200);
-      const { data } = (await res.json()) as StatsBody;
-      expect(data.summary).toMatchObject({ charts: 1, played: 0 });
-      expect(data.levels.map((l) => l.level)).toEqual(['13']);
-    });
-
-    it('accepts repeated filter keys', async () => {
-      const res = await getStats('?version=prism&version=circle-plus');
-      expect(res.status).toBe(200);
-      const { data } = (await res.json()) as StatsBody;
-      expect(data.summary).toMatchObject({ charts: 2, played: 1 });
-    });
-
-    it('returns 422 VALIDATION_ERROR for an unknown version', async () => {
-      const res = await getStats('?version=nope');
-      expect(res.status).toBe(422);
-      const body = (await res.json()) as { error: { code: string } };
-      expect(body.error.code).toBe('VALIDATION_ERROR');
-    });
-
-    it('returns 501 NOT_IMPLEMENTED for a non-intl server', async () => {
-      const res = await app.handle(
-        new Request('http://localhost/v1/jp/maimai/stats', {
-          headers: { 'x-maimai-cookie': 'dummy-cookie' },
-        })
-      );
-      expect(res.status).toBe(501);
-      const body = (await res.json()) as { error: { code: string } };
-      expect(body.error.code).toBe('NOT_IMPLEMENTED');
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('3600');
+      expect(await res.json()).toEqual({
+        error: {
+          code: 'MAINTENANCE',
+          message: 'maimai DX NET is under scheduled maintenance (01:00-04:00 JST)',
+        },
+      });
     });
   });
 });
