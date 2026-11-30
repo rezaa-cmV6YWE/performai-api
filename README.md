@@ -98,6 +98,7 @@ Base path: `/v1/:server/:game`
 | `POST` | `/v1/intl/maimai/login`     | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
 | `GET`  | `/v1/intl/maimai/profile`   | `x-maimai-cookie`   | Player profile (rating, title, stars, nameplate, frame)          |
 | `GET`  | `/v1/intl/maimai/rating`    | `x-maimai-cookie`   | New 15 + Old 35 rating breakdown                                 |
+| `GET`  | `/v1/intl/maimai/stats`     | `x-maimai-cookie`   | Grade / FC / FS counts per level; `?version=&difficulty=` filter |
 | `POST` | `/v1/intl/chunithm/login`   | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
 | `GET`  | `/v1/intl/chunithm/profile` | `x-chunithm-cookie` | Player profile (rating, level, overpower, team, nameplate…)      |
 | `GET`  | `/v1/intl/chunithm/rating`  | `x-chunithm-cookie` | New 20 + Old 30 rating breakdown, with combo/chain lamps         |
@@ -127,7 +128,7 @@ Every response carries an `x-request-id` header.
 
 | Server | Game       | Status    | Current response                                 |
 | :----- | :--------- | :-------- | :----------------------------------------------- |
-| `intl` | `maimai`   | Supported | Login, profile, and rating / New 15 + Old 35     |
+| `intl` | `maimai`   | Supported | Login, profile, rating, and stats                |
 | `jp`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
 | `cn`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
 | `intl` | `chunithm` | Supported | Login, profile, and rating / New 20 + Old 30     |
@@ -164,6 +165,7 @@ src/
         └── maimai/
             ├── parser/                # Name normalization, profile, and score parsers
             ├── rating/                # Rating formulas, AP bonus, New 15 + Old 35 selection
+            ├── stats/                 # Grade, combo and sync counts per level
             ├── songs/                 # OtogeDB data fetching and matching
             └── assets.ts, auth.ts, consts.ts, http.ts
 ```

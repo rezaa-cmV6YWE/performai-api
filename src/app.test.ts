@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
 
 import { app } from '@/app';
+import { OTOGEDB_INTL_URL } from '@/lib/games/maimai/consts';
 
 describe('API routes and documentation', () => {
   describe('request ids', () => {
@@ -34,6 +35,9 @@ describe('API routes and documentation', () => {
       expect(text).toContain('/v1/{server}/maimai/login');
       expect(text).toContain('/v1/{server}/maimai/profile');
       expect(text).toContain('/v1/{server}/maimai/rating');
+      expect(text).toContain('/v1/{server}/maimai/stats');
+      // Query schema conversion: @elysiajs/openapi drops it silently on failure.
+      expect(text).toContain('prism-plus');
       expect(text).toContain('/v1/{server}/chunithm/login');
       expect(text).toContain('/v1/{server}/chunithm/profile');
       expect(text).toContain('/v1/{server}/chunithm/rating');
@@ -220,6 +224,142 @@ describe('API routes and documentation', () => {
       expect(body.error.message).toBe(
         'maimai DX NET is under scheduled maintenance (01:00-02:00 JST)'
       );
+    });
+  });
+
+  describe('GET /v1/intl/maimai/stats', () => {
+    const originalFetch = globalThis.fetch;
+
+    const otogeDb = [
+      {
+        title: 'Song A',
+        version: '25000',
+        dx_lev_mas_i: '14.7',
+        date_intl_added: '20250101',
+      },
+      { title: 'Song B', version: '26500', lev_mas_i: '13.2', date_intl_added: '20250101' },
+      { title: 'Song C', lev_mas_i: '12.0', date_intl_added: '20250101' },
+    ];
+
+    const masterPage = `
+      <div>
+        <div class="music_master_score_back">
+          <img class="music_kind_icon" src="/img/music_dx.png" />
+          <div class="music_name_block">Song A</div>
+          <div class="music_lv_block">14+</div>
+          <div class="music_score_block">100.5000%</div>
+          <div class="music_score_block">1850 / 2000</div>
+          <img class="h_30" src="/img/music_icon_fdxp.png" />
+          <img class="h_30" src="/img/music_icon_app.png" />
+        </div>
+      </div>
+      <div>
+        <div class="music_master_score_back">
+          <img class="music_kind_icon" src="/img/music_standard.png" />
+          <div class="music_name_block">Song B</div>
+          <div class="music_lv_block">13</div>
+        </div>
+      </div>
+      <div>
+        <div class="music_master_score_back">
+          <img class="music_kind_icon" src="/img/music_standard.png" />
+          <div class="music_name_block">Song C</div>
+          <div class="music_lv_block">12</div>
+        </div>
+      </div>
+    `;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    type StatsBody = {
+      data: {
+        summary: {
+          charts: number;
+          played: number;
+          grades: Record<string, number>;
+          combo: Record<string, number>;
+          sync: Record<string, number>;
+        };
+        levels: { level: string; charts: number; played: number }[];
+      };
+    };
+
+    async function getStats(query: string) {
+      globalThis.fetch = mock(async (input: string | URL | Request) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === OTOGEDB_INTL_URL) return Response.json(otogeDb);
+        if (url.includes('diff=3')) return new Response(masterPage);
+        return new Response('<html></html>');
+      }) as unknown as typeof fetch;
+
+      return app.handle(
+        new Request(`http://localhost/v1/intl/maimai/stats${query}`, {
+          headers: { 'x-maimai-cookie': '_t=abc; userId=1' },
+        })
+      );
+    }
+
+    it('counts every chart of the selected difficulty, played or not', async () => {
+      const res = await getStats('?difficulty=master');
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as StatsBody;
+      expect(data.summary).toMatchObject({ charts: 3, played: 1 });
+      expect(data.summary.grades['SSS+']).toBe(1);
+      expect(data.summary.combo['ap+']).toBe(1);
+      expect(data.summary.sync['fdx+']).toBe(1);
+      expect(data.levels.map((l) => l.level)).toEqual(['14+', '13', '12']);
+    });
+
+    it('filters by version slug', async () => {
+      const res = await getStats('?difficulty=master&version=prism');
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as StatsBody;
+      expect(data.summary).toMatchObject({ charts: 1, played: 1 });
+      expect(data.levels.map((l) => l.level)).toEqual(['14+']);
+    });
+
+    it('excludes charts without a known OtogeDB version from version filters', async () => {
+      const res = await getStats('?difficulty=master&version=maimai');
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as StatsBody;
+      expect(data.summary).toMatchObject({ charts: 0, played: 0 });
+      expect(data.levels).toEqual([]);
+    });
+
+    it('accepts comma-separated filter lists', async () => {
+      const res = await getStats('?difficulty=basic,master&version=circle-plus');
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as StatsBody;
+      expect(data.summary).toMatchObject({ charts: 1, played: 0 });
+      expect(data.levels.map((l) => l.level)).toEqual(['13']);
+    });
+
+    it('accepts repeated filter keys', async () => {
+      const res = await getStats('?version=prism&version=circle-plus');
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as StatsBody;
+      expect(data.summary).toMatchObject({ charts: 2, played: 1 });
+    });
+
+    it('returns 422 VALIDATION_ERROR for an unknown version', async () => {
+      const res = await getStats('?version=nope');
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 501 NOT_IMPLEMENTED for a non-intl server', async () => {
+      const res = await app.handle(
+        new Request('http://localhost/v1/jp/maimai/stats', {
+          headers: { 'x-maimai-cookie': 'dummy-cookie' },
+        })
+      );
+      expect(res.status).toBe(501);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe('NOT_IMPLEMENTED');
     });
   });
 });

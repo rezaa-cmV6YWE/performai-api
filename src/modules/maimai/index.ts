@@ -1,7 +1,12 @@
 import { Elysia } from 'elysia';
 
 import { commonModel, errorBody } from '@/modules/common/model';
-import { MaimaiCookieHeaders, maimaiModel, MaimaiServerParams } from '@/modules/maimai/model';
+import {
+  MaimaiCookieHeaders,
+  maimaiModel,
+  MaimaiServerParams,
+  MaimaiStatsQuery,
+} from '@/modules/maimai/model';
 import { MaimaiService } from '@/modules/maimai/service';
 
 export const maimaiModule = new Elysia({
@@ -60,6 +65,22 @@ export const maimaiModule = new Elysia({
       detail: {
         summary: 'Get Player Rating',
         description: 'Fetches the top 50 songs that make up the player rating.',
+      },
+    }
+  )
+  .get(
+    '/stats',
+    async ({ headers, query }) => ({
+      data: await MaimaiService.stats(headers['x-maimai-cookie'], query),
+    }),
+    {
+      headers: MaimaiCookieHeaders,
+      query: MaimaiStatsQuery,
+      response: { 200: 'MaimaiStatsResponse' },
+      detail: {
+        summary: 'Get Player Stats',
+        description:
+          'Counts achievement grades, full combo and full sync lamps over every chart (played or not), with a per-level breakdown. Counts are exact per grade/lamp, not cumulative. Filter with `version` (version slug, e.g. `prism-plus`) and `difficulty`; each accepts one value, a comma-separated list, or repeated keys (not both in one parameter). Omitted filters include everything.',
       },
     }
   );

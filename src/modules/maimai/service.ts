@@ -1,22 +1,38 @@
 import { getFcImageUrl, getFsImageUrl, getJacketUrl } from '@/lib/games/maimai/assets';
 import { ensureMaimaiSession, loginMaimaiIntl } from '@/lib/games/maimai/auth';
-import { MAIMAI_URLS, type MaimaiServer } from '@/lib/games/maimai/consts';
+import {
+  DIFFICULTIES,
+  MAIMAI_URLS,
+  MAIMAI_VERSION_SLUGS,
+  type MaimaiServer,
+} from '@/lib/games/maimai/consts';
 import { maimaiFetch } from '@/lib/games/maimai/http';
 import {
   parseActiveCollection,
   parseCircle,
   parseProfile,
 } from '@/lib/games/maimai/parser/profile';
-import { fetchAllScoreData, type ScoreData } from '@/lib/games/maimai/parser/scores';
+import {
+  fetchAllScoreData,
+  fetchChartRecords,
+  type ScoreData,
+} from '@/lib/games/maimai/parser/scores';
 import {
   calculateSongRating,
   computeRatingSongs,
   type RatedScore,
 } from '@/lib/games/maimai/rating/calculator';
 import { fetchOtogeDbSongs, findChart, type OtogeDbChart } from '@/lib/games/maimai/songs/otoge-db';
+import { computeStats } from '@/lib/games/maimai/stats/calculator';
 import { assertResponsesOk } from '@/lib/shared/http';
 import type { LoginBody } from '@/modules/common/model';
-import type { MaimaiProfileExtended, MaimaiRating, MaimaiRatingSong } from '@/modules/maimai/model';
+import type {
+  MaimaiProfileExtended,
+  MaimaiRating,
+  MaimaiRatingSong,
+  MaimaiStats,
+  MaimaiStatsQuery,
+} from '@/modules/maimai/model';
 
 const PROFILE_PATHS = ['/playerData/', '/collection/nameplate/', '/collection/frame/', '/circle/'];
 
@@ -68,6 +84,39 @@ export abstract class MaimaiService {
       newRatingSongs: newRatingSongs.map(toRatingSong),
       oldRatingSongs: oldRatingSongs.map(toRatingSong),
     };
+  }
+
+  static async stats(cookie: string, query: MaimaiStatsQuery): Promise<MaimaiStats> {
+    const session = await ensureMaimaiSession(cookie);
+
+    const difficulties =
+      query.difficulty === undefined ? DIFFICULTIES : new Set([query.difficulty].flat());
+    const difficultyNumbers = [...difficulties].map((d) => DIFFICULTIES.indexOf(d));
+    const versionIds =
+      query.version === undefined
+        ? undefined
+        : new Set([query.version].flat().map((slug) => MAIMAI_VERSION_SLUGS.indexOf(slug)));
+
+    // Added versions come from OtogeDB, so it is only needed when filtering by version.
+    const [otogeDb, records] = await Promise.all([
+      versionIds ? fetchOtogeDbSongs() : null,
+      fetchChartRecords(session, difficultyNumbers),
+    ]);
+
+    const charts = records.filter((record) => {
+      if (!versionIds || !otogeDb) return true;
+      const chart = findChart(otogeDb, record);
+      return chart !== undefined && versionIds.has(chart.addedVersion);
+    });
+
+    return computeStats(
+      charts.map(({ level, score }) => ({
+        level,
+        achievement: score?.achievement ?? null,
+        fc: score?.fc ?? null,
+        fs: score?.fs ?? null,
+      }))
+    );
   }
 }
 

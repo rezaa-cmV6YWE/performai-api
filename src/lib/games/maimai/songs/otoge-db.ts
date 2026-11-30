@@ -2,6 +2,7 @@ import { FetchError } from '@/lib/errors';
 import {
   DIFFICULTY_MAP,
   MAIMAI_DEFAULT_VERSION,
+  MAIMAI_UNKNOWN_VERSION,
   MAIMAI_VERSION_LAUNCH_MIN_SONGS,
   OTOGEDB_INTL_URL,
   VERSION_MAJOR_MAP,
@@ -48,8 +49,11 @@ export function getImageKey(
 
 export function versionCodeToId(code: string): number {
   const major = code.length >= 3 ? Number(code.slice(0, 3)) : NaN;
-  if (Number.isNaN(major)) return 0;
-  return VERSION_MAJOR_MAP[major] ?? (major > 265 ? 26 + Math.floor((major - 265) / 5) : 0);
+  if (Number.isNaN(major)) return MAIMAI_UNKNOWN_VERSION;
+  return (
+    VERSION_MAJOR_MAP[major] ??
+    (major > 265 ? 26 + Math.floor((major - 265) / 5) : MAIMAI_UNKNOWN_VERSION)
+  );
 }
 
 function getTodayYyyymmdd(): string {

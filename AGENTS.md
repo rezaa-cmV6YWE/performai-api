@@ -49,9 +49,10 @@ Compact orientation for coding sessions on `performai-api`.
 4. `POST /v1/intl/maimai/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
 5. `GET /v1/intl/maimai/profile`: Requires `x-maimai-cookie` header. Fetches player profile data.
 6. `GET /v1/intl/maimai/rating`: Requires `x-maimai-cookie` header. Calculates New 15 + Old 35 rating breakdown (50 songs total).
-7. `POST /v1/intl/chunithm/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
-8. `GET /v1/intl/chunithm/profile`: Requires `x-chunithm-cookie` header. Fetches player profile data.
-9. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates New 20 + Old 30 rating breakdown (50 songs total).
+7. `GET /v1/intl/maimai/stats`: Requires `x-maimai-cookie` header. Exact grade / full combo / full sync counts over every chart (played or not), as `summary` plus per-level `levels`. Optional `version` (slug from `MAIMAI_VERSION_SLUGS`, e.g. `prism-plus`) and `difficulty` filters; each takes one value, a comma list, or repeated keys.
+8. `POST /v1/intl/chunithm/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
+9. `GET /v1/intl/chunithm/profile`: Requires `x-chunithm-cookie` header. Fetches player profile data.
+10. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates New 20 + Old 30 rating breakdown (50 songs total).
 
 ## Architecture & Subsystems
 
@@ -69,7 +70,8 @@ Compact orientation for coding sessions on `performai-api`.
 - **Chunithm Rating parser (`src/lib/games/chunithm/parser/rating.ts`):** Scrapes New 20 and Old 30 entries (`id`, `difficulty`, `score`, `title`) from Chunithm-net HTML.
 - **Profile parser (`src/lib/games/maimai/parser/profile.ts`):** Scrapes player details (rating, title, stars, counts) and collection items (nameplate and frame) from HTML using Cheerio selectors.
 - **Chunithm Profile parser (`src/lib/games/chunithm/parser/profile.ts`):** Scrapes Chunithm player details (rating, highest rating, level, reborn, overpower, titles, character, frame, team with emblem, play count, currency) and collection items (nameplate) from HTML using Cheerio selectors.
-- **Score parser (`src/lib/games/maimai/parser/scores.ts`):** Scrapes score cards across all 5 difficulties (`basic`, `advanced`, `expert`, `master`, `remaster`).
+- **Score parser (`src/lib/games/maimai/parser/scores.ts`):** Scrapes score cards across all 5 difficulties (`basic`, `advanced`, `expert`, `master`, `remaster`); `parseChartRecords` / `fetchChartRecords` also keep unplayed charts (`score: null`).
+- **Stats calculation (`src/lib/games/maimai/stats/calculator.ts`):** Grade thresholds (`MAIMAI_GRADE_THRESHOLDS`), exact grade/combo/sync counts per level for `/stats`; the version filter matches charts to OtogeDB added versions.
 - **Name normalizer (`src/lib/games/maimai/parser/name.ts`):** Converts full-width Japanese characters to ASCII (NFKC), normalizes whitespace, and extracts URL basenames.
 - **Rating calculation (`src/lib/games/maimai/rating/calculator.ts`):** Accuracy factor table, AP bonus (+1 on version >= 25), New 15 + Old 35 selection.
 - **OtogeDB Integration (`src/lib/games/maimai/songs/otoge-db.ts`):** Fetches and matches chart metadata from OtogeDB (`music-ex-intl.json`), maps version codes to internal numbers, and detects current version based on release dates.

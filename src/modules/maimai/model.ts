@@ -1,6 +1,17 @@
 import { Elysia } from 'elysia';
 import { z } from 'zod';
 
+import {
+  MAIMAI_COMBO_STATUSES,
+  MAIMAI_GRADES,
+  MAIMAI_SYNC_STATUSES,
+  MAIMAI_VERSION_SLUGS,
+} from '@/lib/games/maimai/consts';
+
+export const MaimaiDifficulty = z.enum(['basic', 'advanced', 'expert', 'master', 'remaster']);
+
+export const MaimaiVersion = z.enum(MAIMAI_VERSION_SLUGS);
+
 export const MaimaiProfile = z.object({
   name: z.string().nullable().optional(),
   rating: z.object({
@@ -45,7 +56,7 @@ export type MaimaiProfileExtended = z.infer<typeof MaimaiProfileExtended>;
 export const MaimaiRatingSong = z.object({
   name: z.string(),
   type: z.enum(['std', 'dx']),
-  difficulty: z.enum(['basic', 'advanced', 'expert', 'master', 'remaster']),
+  difficulty: MaimaiDifficulty,
   level: z.string(),
   internalLevel: z.number(),
   achievement: z.number(),
@@ -72,6 +83,35 @@ export const MaimaiRating = z.object({
 
 export type MaimaiRating = z.infer<typeof MaimaiRating>;
 
+const Count = z.number().int().nonnegative();
+
+export const MaimaiStatsBucket = z.object({
+  charts: Count,
+  played: Count,
+  grades: z.record(z.enum(MAIMAI_GRADES), Count),
+  combo: z.record(z.enum(MAIMAI_COMBO_STATUSES), Count),
+  sync: z.record(z.enum(MAIMAI_SYNC_STATUSES), Count),
+});
+
+export const MaimaiStats = z.object({
+  summary: MaimaiStatsBucket,
+  levels: z.array(MaimaiStatsBucket.extend({ level: z.string() })),
+});
+
+export type MaimaiStats = z.infer<typeof MaimaiStats>;
+
+// Elysia parses `a=x` to a string and `a=x,y` / `a=x&a=y` to an array. No transform here:
+// the OpenAPI generator cannot represent one.
+const oneOrMany = <T extends z.ZodType>(item: T) =>
+  z.union([z.array(item).min(1), item]).optional();
+
+export const MaimaiStatsQuery = z.object({
+  version: oneOrMany(MaimaiVersion),
+  difficulty: oneOrMany(MaimaiDifficulty),
+});
+
+export type MaimaiStatsQuery = z.infer<typeof MaimaiStatsQuery>;
+
 export const MaimaiServerParams = z.object({
   server: z.enum(['intl', 'jp', 'cn']),
 });
@@ -92,7 +132,12 @@ export const MaimaiRatingResponse = z.object({ data: MaimaiRating });
 
 export type MaimaiRatingResponse = z.infer<typeof MaimaiRatingResponse>;
 
+export const MaimaiStatsResponse = z.object({ data: MaimaiStats });
+
+export type MaimaiStatsResponse = z.infer<typeof MaimaiStatsResponse>;
+
 export const maimaiModel = new Elysia({ name: 'maimai.model' }).model({
   MaimaiProfileResponse,
   MaimaiRatingResponse,
+  MaimaiStatsResponse,
 });

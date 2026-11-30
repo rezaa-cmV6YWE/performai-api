@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 
-import { VERSION_MAJOR_MAP } from '@/lib/games/maimai/consts';
+import {
+  MAIMAI_UNKNOWN_VERSION,
+  MAIMAI_VERSION_SLUGS,
+  VERSION_MAJOR_MAP,
+} from '@/lib/games/maimai/consts';
 import {
   detectCurrentVersion,
   findChart,
@@ -21,6 +25,11 @@ describe('VERSION_MAJOR_MAP', () => {
       expect(Number.isInteger(id)).toBe(true);
       expect(id).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('has a version slug for every version id', () => {
+    const maxId = Math.max(...Object.values(VERSION_MAJOR_MAP));
+    expect(MAIMAI_VERSION_SLUGS.length as number).toBe(maxId + 1);
   });
 });
 
@@ -50,13 +59,17 @@ describe('versionCodeToId', () => {
     expect(versionCodeToId('27000')).toBe(27);
   });
 
-  it('returns 0 for invalid codes', () => {
-    expect(versionCodeToId('')).toBe(0);
-    expect(versionCodeToId('abc')).toBe(0);
+  it('returns MAIMAI_UNKNOWN_VERSION for invalid codes', () => {
+    expect(versionCodeToId('')).toBe(MAIMAI_UNKNOWN_VERSION);
+    expect(versionCodeToId('abc')).toBe(MAIMAI_UNKNOWN_VERSION);
   });
 
-  it('returns 0 for a code that has fewer than 3 characters', () => {
-    expect(versionCodeToId('10')).toBe(0);
+  it('returns MAIMAI_UNKNOWN_VERSION for an unmapped major below the last known version', () => {
+    expect(versionCodeToId('20100')).toBe(MAIMAI_UNKNOWN_VERSION);
+  });
+
+  it('returns MAIMAI_UNKNOWN_VERSION for a code that has fewer than 3 characters', () => {
+    expect(versionCodeToId('10')).toBe(MAIMAI_UNKNOWN_VERSION);
   });
 });
 

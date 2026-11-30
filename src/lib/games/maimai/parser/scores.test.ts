@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 
-import { parseFcFromSrc, parseFsFromSrc, parseScoreData } from '@/lib/games/maimai/parser/scores';
+import {
+  parseChartRecords,
+  parseFcFromSrc,
+  parseFsFromSrc,
+  parseScoreData,
+} from '@/lib/games/maimai/parser/scores';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -242,18 +247,33 @@ describe('parseScoreData — FC / FS combinations', () => {
 // Unplayed card
 // ---------------------------------------------------------------------------
 
-describe('parseScoreData — unplayed cards', () => {
-  it('skips a score card that has no .music_score_block (unplayed)', () => {
-    const html = `
-      <div>
-        <div class="music_master_score_back">
-          <img class="music_kind_icon" src="/img/music_dx.png" />
-          <div class="music_name_block">Unplayed Song</div>
-          <div class="music_lv_block">12</div>
-        </div>
+describe('parseScoreData / parseChartRecords — unplayed cards', () => {
+  const html = `
+    <div>
+      <div class="music_master_score_back">
+        <img class="music_kind_icon" src="/img/music_dx.png" />
+        <div class="music_name_block">Unplayed Song</div>
+        <div class="music_lv_block">12</div>
       </div>
-    `;
+    </div>
+  `;
+
+  it('parseScoreData skips a score card that has no .music_score_block (unplayed)', () => {
     expect(parseScoreData(html, 3)).toEqual([]);
+  });
+
+  it('parseChartRecords keeps the unplayed chart with a null score', () => {
+    expect(parseChartRecords(html, 3)).toEqual([
+      {
+        songName: 'unplayed song',
+        type: 'dx',
+        difficulty: 'master',
+        difficultyNumber: 3,
+        level: '12',
+        imageUrl: undefined,
+        score: null,
+      },
+    ]);
   });
 });
 
