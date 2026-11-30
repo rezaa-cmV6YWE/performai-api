@@ -77,8 +77,9 @@ export async function loginSega(
     throw new AuthError('invalid credentials');
   }
 
-  const baseOrigin = new URL(config.redirectUrl).origin;
-  if (!location.includes(baseOrigin)) {
+  // Exact origin match: a substring check accepts e.g. https://evil.example/?r=<origin>, and
+  // the next hop would carry clal and the pre-login cookies there.
+  if (URL.parse(location)?.origin !== new URL(config.redirectUrl).origin) {
     throw new GameError('unexpected login redirect', 'UNEXPECTED_REDIRECT', 500);
   }
 
