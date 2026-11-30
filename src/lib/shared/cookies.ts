@@ -2,9 +2,9 @@ type CookieInput = string | string[] | null;
 
 /**
  * Extracts `name=value` from a single `Set-Cookie` header string by splitting
- * on `;` and taking the first segment.  This mirrors the approach used by
- * Tomomai and avoids `set-cookie-parser`'s `splitCookiesString` which can
- * corrupt cookie values containing commas (e.g. `Expires=Thu, 01 Jan 2026 …`).
+ * on `;` and taking the first segment.  This avoids `set-cookie-parser`'s
+ * `splitCookiesString` which can corrupt cookie values containing commas
+ * (e.g. `Expires=Thu, 01 Jan 2026 …`).
  */
 function extractPair(raw: string): [string, string] | null {
   const pair = raw.split(';')[0].trim();

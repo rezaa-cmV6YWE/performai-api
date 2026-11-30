@@ -10,7 +10,7 @@ export type MaimaiServer = keyof typeof MAIMAI_URLS;
 
 export const MAIMAI_BACK_URL = 'https://maimai.sega.com/';
 
-// Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST (tomomai).
+// Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST.
 export const MAIMAI_INTL_MAINTENANCE: MaintenanceSchedule = {
   name: 'maimai DX NET',
   startHour: 1,
