@@ -10,6 +10,9 @@ export type MaimaiServer = keyof typeof MAIMAI_URLS;
 
 export const MAIMAI_BACK_URL = 'https://maimai.sega.com/';
 
+/** Album photo ids, as in `/img/photo/user/<id>` (32 hex digits observed). No `/` or `.`. */
+export const MAIMAI_PHOTO_ID_PATTERN = /^[0-9A-Za-z]+$/;
+
 // Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST.
 export const MAIMAI_INTL_MAINTENANCE: MaintenanceSchedule = {
   name: 'maimai DX NET',

@@ -7,6 +7,7 @@ import {
   type MaimaiServer,
 } from '@/lib/games/maimai/consts';
 import { maimaiFetch } from '@/lib/games/maimai/http';
+import { fetchAlbumPhoto, fetchAlbumPhotos } from '@/lib/games/maimai/parser/album';
 import {
   parseActiveCollection,
   parseCircle,
@@ -17,6 +18,7 @@ import {
   fetchChartRecords,
   type ScoreData,
 } from '@/lib/games/maimai/parser/scores';
+import { openPhotoLink, photoLink } from '@/lib/games/maimai/photo-link';
 import {
   calculateSongRating,
   computeRatingSongs,
@@ -27,6 +29,7 @@ import { computeStats } from '@/lib/games/maimai/stats/calculator';
 import { assertResponsesOk } from '@/lib/shared/http';
 import type { LoginBody } from '@/modules/common/model';
 import type {
+  MaimaiAlbum,
   MaimaiProfileExtended,
   MaimaiRating,
   MaimaiRatingSong,
@@ -117,6 +120,18 @@ export abstract class MaimaiService {
         fs: score?.fs ?? null,
       }))
     );
+  }
+
+  static async album(cookie: string): Promise<MaimaiAlbum> {
+    const session = await ensureMaimaiSession(cookie);
+    const photos = await fetchAlbumPhotos(session);
+    return {
+      photos: photos.map((photo) => ({ ...photo, image: photoLink(session, photo.photoId) })),
+    };
+  }
+
+  static async albumPhoto(token: string, photoId: string): Promise<Blob> {
+    return fetchAlbumPhoto(openPhotoLink(token, photoId), photoId);
   }
 }
 

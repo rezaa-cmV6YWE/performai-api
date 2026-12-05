@@ -8,7 +8,7 @@ art by: [@Resetovo](https://x.com/Resetovo/status/1946531307456249995?s=20)
 
 Scraper and rating calculation API for SEGA arcade rhythm games (maimai, CHUNITHM, O.N.G.E.K.I). Standalone Bun backend built with **Elysia + Zod + Cheerio**.
 
-Currently supports **maimai International (`intl`)** (full authentication, profile, score parsing, New 15 + Old 35 DX Rating) and **CHUNITHM International (`intl`)** (login, profile, New 20 + Old 30 Rating). JP and CN servers and other rhythm games are planned.
+Currently supports **maimai International (`intl`)** (full authentication, profile, score parsing, New 15 + Old 35 DX Rating, stats, album) and **CHUNITHM International (`intl`)** (login, profile, New 20 + Old 30 Rating). JP and CN servers and other rhythm games are planned.
 
 ---
 
@@ -36,11 +36,12 @@ The API will be available at `http://localhost:3000`.
 
 ### Configuration
 
-| Variable    | Default                                                       | Description                                                           |
-| :---------- | :------------------------------------------------------------ | :-------------------------------------------------------------------- |
-| `PORT`      | `3000`                                                        | Port the server listens on.                                           |
-| `NODE_ENV`  | unset (`production` with `bun start`)                         | `production` emits JSON log lines; otherwise logs are pretty-printed. |
-| `LOG_LEVEL` | `info` in production, `debug` otherwise, `silent` under tests | Overrides the pino log level.                                         |
+| Variable           | Default                                                       | Description                                                                                                                                                                        |
+| :----------------- | :------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`             | `3000`                                                        | Port the server listens on.                                                                                                                                                        |
+| `NODE_ENV`         | unset (`production` with `bun start`)                         | `production` emits JSON log lines; otherwise logs are pretty-printed.                                                                                                              |
+| `LOG_LEVEL`        | `info` in production, `debug` otherwise, `silent` under tests | Overrides the pino log level.                                                                                                                                                      |
+| `PHOTO_URL_SECRET` | **required**, no default                                      | At least 32 characters (e.g. `openssl rand -base64 32`). Encrypts the signed album photo links; changing it invalidates outstanding links. The server refuses to start without it. |
 
 ### Production
 
@@ -93,15 +94,17 @@ bun run format:check # oxfmt --check .
 
 Base path: `/v1/:server/:game`
 
-| Method | Path                        | Auth header         | Description                                                      |
-| :----- | :-------------------------- | :------------------ | :--------------------------------------------------------------- |
-| `POST` | `/v1/intl/maimai/login`     | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
-| `GET`  | `/v1/intl/maimai/profile`   | `x-maimai-cookie`   | Player profile (rating, title, stars, nameplate, frame)          |
-| `GET`  | `/v1/intl/maimai/rating`    | `x-maimai-cookie`   | New 15 + Old 35 rating breakdown                                 |
-| `GET`  | `/v1/intl/maimai/stats`     | `x-maimai-cookie`   | Grade / FC / FS counts per level; `?version=&difficulty=` filter |
-| `POST` | `/v1/intl/chunithm/login`   | none                | Log in with `{ "segaId", "password" }`; returns a session cookie |
-| `GET`  | `/v1/intl/chunithm/profile` | `x-chunithm-cookie` | Player profile (rating, level, overpower, team, nameplate…)      |
-| `GET`  | `/v1/intl/chunithm/rating`  | `x-chunithm-cookie` | New 20 + Old 30 rating breakdown, with combo/chain lamps         |
+| Method | Path                               | Auth header         | Description                                                              |
+| :----- | :--------------------------------- | :------------------ | :----------------------------------------------------------------------- |
+| `POST` | `/v1/intl/maimai/login`            | none                | Log in with `{ "segaId", "password" }`; returns a session cookie         |
+| `GET`  | `/v1/intl/maimai/profile`          | `x-maimai-cookie`   | Player profile (rating, title, stars, nameplate, frame)                  |
+| `GET`  | `/v1/intl/maimai/rating`           | `x-maimai-cookie`   | New 15 + Old 35 rating breakdown                                         |
+| `GET`  | `/v1/intl/maimai/stats`            | `x-maimai-cookie`   | Grade / FC / FS counts per level; `?version=&difficulty=` filter         |
+| `GET`  | `/v1/intl/maimai/album`            | `x-maimai-cookie`   | Album photos (song, chart, time taken, arcade) with signed image links   |
+| `GET`  | `/v1/intl/maimai/album/:id?token=` | none (signed link)  | Album photo JPEG from the `image` link of `/album`; expires after 1 hour |
+| `POST` | `/v1/intl/chunithm/login`          | none                | Log in with `{ "segaId", "password" }`; returns a session cookie         |
+| `GET`  | `/v1/intl/chunithm/profile`        | `x-chunithm-cookie` | Player profile (rating, level, overpower, team, nameplate…)              |
+| `GET`  | `/v1/intl/chunithm/rating`         | `x-chunithm-cookie` | New 20 + Old 30 rating breakdown, with combo/chain lamps                 |
 
 ### Responses
 
@@ -128,7 +131,7 @@ Every response carries an `x-request-id` header.
 
 | Server | Game       | Status    | Current response                                 |
 | :----- | :--------- | :-------- | :----------------------------------------------- |
-| `intl` | `maimai`   | Supported | Login, profile, rating, and stats                |
+| `intl` | `maimai`   | Supported | Login, profile, rating, stats, and album         |
 | `jp`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
 | `cn`   | `maimai`   | Planned   | `501 NOT_IMPLEMENTED`                            |
 | `intl` | `chunithm` | Supported | Login, profile, and rating / New 20 + Old 30     |
@@ -163,7 +166,7 @@ src/
         │   ├── lamps.ts               # Combo/chain lamps from per-difficulty record pages
         │   └── assets.ts, auth.ts, consts.ts, http.ts
         └── maimai/
-            ├── parser/                # Name normalization, profile, and score parsers
+            ├── parser/                # Name normalization, profile, score, and album parsers
             ├── rating/                # Rating formulas, AP bonus, New 15 + Old 35 selection
             ├── stats/                 # Grade, combo and sync counts per level
             ├── songs/                 # OtogeDB data fetching and matching

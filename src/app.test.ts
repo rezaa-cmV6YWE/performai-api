@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
 
 import { app } from '@/app';
+import { photoLink } from '@/lib/games/maimai/photo-link';
+
+process.env.PHOTO_URL_SECRET = 'app-test-secret-0123456789abcdef01234567';
 
 // -- fetch stubbing ---------------------------------------------------------------------------
 
 const realFetch = globalThis.fetch;
 const unmatched: string[] = [];
 
-type Upstream = (url: string) => Response | undefined;
+type Upstream = (url: string, init: RequestInit) => Response | undefined;
 
 /** Replaces `fetch`; a request `upstream` does not answer fails the test in `afterEach`. */
 function stubFetch(upstream: Upstream) {
   globalThis.fetch = mock(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = input instanceof Request ? input.url : String(input);
-    const response = upstream(url);
+    const response = upstream(url, init);
     if (!response) {
       unmatched.push(`${init.method ?? 'GET'} ${url}`);
       throw new Error(`unexpected upstream request: ${url}`);
@@ -43,7 +46,13 @@ interface ErrorBody {
 
 type Game = 'maimai' | 'chunithm';
 
-type Route = 'login' | 'profile' | 'rating' | 'stats';
+const PHOTO_ID = '4cf49e3f34a042f2a4c24a7ea7574fa8';
+// The photo route takes a signed token, not the cookie header; `x` passes validation only.
+const PHOTO_ROUTE = `album/${PHOTO_ID}?token=x` as const;
+const PHOTO_URL = `https://maimaidx-eng.com/maimai-mobile/img/photo/user/${PHOTO_ID}`;
+const ALBUM_URL = 'https://maimaidx-eng.com/maimai-mobile/playerData/photo/';
+
+type Route = 'login' | 'profile' | 'rating' | 'stats' | 'album' | typeof PHOTO_ROUTE;
 
 const COOKIE_HEADERS: Record<Game, string> = {
   maimai: 'x-maimai-cookie',
@@ -131,6 +140,8 @@ describe('API routes and documentation', () => {
         '/v1/{server}/maimai/profile': ['get'],
         '/v1/{server}/maimai/rating': ['get'],
         '/v1/{server}/maimai/stats': ['get'],
+        '/v1/{server}/maimai/album': ['get'],
+        '/v1/{server}/maimai/album/{photoId}': ['get'],
         '/v1/{server}/chunithm/login': ['post'],
         '/v1/{server}/chunithm/profile': ['get'],
         '/v1/{server}/chunithm/rating': ['get'],
@@ -141,12 +152,20 @@ describe('API routes and documentation', () => {
       ['/v1/{server}/maimai/profile', 'x-maimai-cookie'],
       ['/v1/{server}/maimai/rating', 'x-maimai-cookie'],
       ['/v1/{server}/maimai/stats', 'x-maimai-cookie'],
+      ['/v1/{server}/maimai/album', 'x-maimai-cookie'],
       ['/v1/{server}/chunithm/profile', 'x-chunithm-cookie'],
       ['/v1/{server}/chunithm/rating', 'x-chunithm-cookie'],
     ])('documents %s as requiring the %s header', async (path, header) => {
       const spec = await getSpec();
       expect(spec.paths[path].get.parameters).toContainEqual(
         expect.objectContaining({ name: header, in: 'header', required: true })
+      );
+    });
+
+    it('documents the album photo id path parameter', async () => {
+      const spec = await getSpec();
+      expect(spec.paths['/v1/{server}/maimai/album/{photoId}'].get.parameters).toContainEqual(
+        expect.objectContaining({ name: 'photoId', in: 'path', required: true })
       );
     });
 
@@ -192,6 +211,7 @@ describe('API routes and documentation', () => {
         ['maimai', 'profile'],
         ['maimai', 'rating'],
         ['maimai', 'stats'],
+        ['maimai', 'album'],
         ['chunithm', 'profile'],
         ['chunithm', 'rating'],
       ];
@@ -299,7 +319,7 @@ describe('API routes and documentation', () => {
     });
 
     describe('server parameter', () => {
-      const routes: Route[] = ['login', 'profile', 'rating', 'stats'];
+      const routes: Route[] = ['login', 'profile', 'rating', 'stats', 'album', PHOTO_ROUTE];
 
       const unsupported = ['jp', 'cn'].flatMap((server) =>
         routes.map((route) => [server, route] as const)
@@ -404,6 +424,7 @@ describe('API routes and documentation', () => {
       ['maimai profile', 'maimai', 'profile'],
       ['maimai rating', 'maimai', 'rating'],
       ['maimai stats', 'maimai', 'stats'],
+      ['maimai album', 'maimai', 'album'],
       ['chunithm profile', 'chunithm', 'profile'],
       ['chunithm rating', 'chunithm', 'rating'],
     ];
@@ -544,5 +565,166 @@ describe('API routes and documentation', () => {
         },
       });
     });
+  });
+
+  describe('maimai album', () => {
+    const get = (path: string) => app.handle(new Request(`http://localhost${path}`));
+    const link = () => photoLink('_t=abc; userId=1', PHOTO_ID);
+    const emptyPhoto = () => new Response(null, { headers: { 'content-type': 'image/jpeg' } });
+    const LOGIN_REDIRECT = {
+      status: 302,
+      headers: { location: 'https://lng-tgk-aime-gw.am-all.net/common_auth/login?site_id=any' },
+    };
+
+    it('GET /album lists the photos with links that serve them without the cookie header', async () => {
+      const page = `
+        <div class="m_10 p_5 f_0">
+          <div class="see_through_block">Round1 Arcade</div>
+          <div class="block_info">2026/12/01 21:34</div>
+          <div class="p_r music_master_score_back"><img class="music_kind_icon" src="https://maimaidx-eng.com/maimai-mobile/img/music_dx.png"></div>
+          <div class="black_block">Garakuta   Doll Play</div>
+          <img class="w_430" src="${PHOTO_URL}">
+        </div>`;
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const photoCookies: (string | null)[] = [];
+      stubFetch((url, init) => {
+        if (url === ALBUM_URL)
+          return new Response(page, { headers: { 'content-type': 'text/html' } });
+        if (url === PHOTO_URL) {
+          photoCookies.push(new Headers(init.headers).get('cookie'));
+          return new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
+        }
+      });
+
+      const res = await app.handle(
+        new Request('http://localhost/v1/intl/maimai/album', {
+          headers: { 'x-maimai-cookie': 'clal=long-lived; _t=abc; userId=1' },
+        })
+      );
+
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as { data: { photos: { image: string }[] } };
+      const [{ image, ...photo }] = data.photos;
+      expect(photo).toEqual({
+        name: 'Garakuta Doll Play',
+        type: 'dx',
+        difficulty: 'master',
+        takenAt: '2026-12-01T21:34:00+09:00',
+        photoId: PHOTO_ID,
+        sourceUrl: PHOTO_URL,
+        venue: 'Round1 Arcade',
+      });
+      expect(image).toMatch(
+        new RegExp(`^/v1/intl/maimai/album/${PHOTO_ID}\\?token=[A-Za-z0-9_-]+$`)
+      );
+
+      // A plain <img src>: no cookie header.
+      const photoRes = await get(image);
+
+      expect(photoRes.status).toBe(200);
+      expect(photoRes.headers.get('content-type')).toBe('image/jpeg');
+      expect(photoRes.headers.get('cache-control')).toBe('private, max-age=86400');
+      expect(new Uint8Array(await photoRes.arrayBuffer())).toEqual(jpeg);
+      expect(photoCookies).toEqual(['_t=abc; userId=1']);
+    });
+
+    // maimai DX NET answers an unknown photo and a rejected session alike: 200, empty body.
+    it('returns 404 NOT_FOUND for an empty photo when the session still opens the album', async () => {
+      stubFetch((url) => {
+        if (url === PHOTO_URL) return emptyPhoto();
+        if (url === ALBUM_URL) return new Response('<html></html>');
+      });
+
+      const res = await get(link());
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({
+        error: { code: 'NOT_FOUND', message: 'photo not found' },
+      });
+    });
+
+    it('returns 401 AUTH_ERROR for an empty photo when the album redirects to login', async () => {
+      stubFetch((url) => {
+        if (url === PHOTO_URL) return emptyPhoto();
+        if (url === ALBUM_URL) return new Response(null, LOGIN_REDIRECT);
+      });
+
+      const res = await get(link());
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({
+        error: { code: 'AUTH_ERROR', message: 'session expired or invalid' },
+      });
+    });
+
+    it.each([
+      ['redirects to login', () => new Response(null, LOGIN_REDIRECT), 401, 'AUTH_ERROR'],
+      ['answers 500', () => new Response('broke', { status: 500 }), 500, 'FETCH_ERROR'],
+      [
+        'is under maintenance',
+        () => new Response('maintenance', { status: 503 }),
+        503,
+        'MAINTENANCE',
+      ],
+    ] as const)('maps a photo fetch where SEGA %s to %i %s', async (_case, sega, status, code) => {
+      stubFetch((url) => (url.startsWith('https://maimaidx-eng.com/') ? sega() : undefined));
+
+      const res = await get(link());
+
+      expect(res.status).toBe(status);
+      expect(((await res.json()) as ErrorBody).error.code).toBe(code);
+    });
+
+    it('returns 401 AUTH_ERROR once the link has expired', async () => {
+      const expiring = link();
+      setSystemTime(new Date(Date.now() + 3600_000));
+
+      const res = await get(expiring);
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({
+        error: { code: 'AUTH_ERROR', message: 'photo link expired; request the album again' },
+      });
+    });
+
+    it.each([
+      ['a forged token', () => `/v1/intl/maimai/album/${PHOTO_ID}?token=forged`],
+      [
+        'a token for another photo',
+        () =>
+          photoLink('_t=abc', 'ffffffffffffffffffffffffffffffff').replace(
+            'ffffffffffffffffffffffffffffffff',
+            PHOTO_ID
+          ),
+      ],
+    ])('returns 401 AUTH_ERROR for %s, before calling SEGA', async (_case, path) => {
+      const res = await get(path());
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({
+        error: { code: 'AUTH_ERROR', message: 'invalid photo link' },
+      });
+    });
+
+    it('returns 422 VALIDATION_ERROR without a token, even with the cookie header', async () => {
+      const res = await app.handle(
+        new Request(`http://localhost/v1/intl/maimai/album/${PHOTO_ID}`, {
+          headers: { 'x-maimai-cookie': '_t=abc; userId=1' },
+        })
+      );
+
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as ErrorBody).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it.each(['abc-123', 'abc_123', 'abc.jpg'])(
+      'rejects photo id %s with 422 before calling SEGA',
+      async (photoId) => {
+        const res = await get(`/v1/intl/maimai/album/${photoId}?token=x`);
+
+        expect(res.status).toBe(422);
+        expect(((await res.json()) as ErrorBody).error.code).toBe('VALIDATION_ERROR');
+      }
+    );
   });
 });

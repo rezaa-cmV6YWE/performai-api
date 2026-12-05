@@ -23,7 +23,7 @@ export interface ScoreData {
   imageUrl?: string; // jacket filename used to match song metadata
 }
 
-function musicTypeFromIcon(iconSrc: string | undefined): 'std' | 'dx' | null {
+export function musicTypeFromIcon(iconSrc: string | undefined): 'std' | 'dx' | null {
   if (!iconSrc) return null;
   if (iconSrc.includes('music_dx.png')) return 'dx';
   if (iconSrc.includes('music_standard.png')) return 'std';
