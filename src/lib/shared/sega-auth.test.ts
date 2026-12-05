@@ -404,6 +404,37 @@ describe('sega-auth', () => {
       expect(calls[0].headers.Cookie).toBe('clal=my_clal');
     });
 
+    it('shares one exchange between concurrent calls with the same clal', async () => {
+      const calls = mockFetch(
+        res(302, 'https://test-game.com/mobile/home'),
+        res(200, null, ['_t=shared; Path=/', 'userId=u; Path=/']),
+        res(302, 'https://test-game.com/mobile/home'),
+        res(200, null, ['_t=later; Path=/', 'userId=u; Path=/'])
+      );
+
+      const concurrent = await Promise.all([
+        ensureSegaSession(TEST_CONFIG, 'clal=same'),
+        ensureSegaSession(TEST_CONFIG, 'clal=same; AWSALBTG=x'),
+      ]);
+
+      expect(concurrent).toEqual(['_t=shared; userId=u', '_t=shared; userId=u']);
+      expect(calls).toHaveLength(2);
+      // Once settled, the next call exchanges again.
+      expect(await ensureSegaSession(TEST_CONFIG, 'clal=same')).toBe('_t=later; userId=u');
+      expect(calls).toHaveLength(4);
+    });
+
+    it('rejects every concurrent caller when the shared exchange fails', async () => {
+      mockFetch(res(302, `${GATEWAY}/login?site_id=test_site`));
+
+      const results = await Promise.allSettled([
+        ensureSegaSession(TEST_CONFIG, 'clal=expired_shared'),
+        ensureSegaSession(TEST_CONFIG, 'clal=expired_shared'),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    });
+
     it('surfaces AuthError when the clal token has expired', async () => {
       mockFetch(res(302, `${GATEWAY}/login?site_id=test_site`));
 
