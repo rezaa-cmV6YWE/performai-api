@@ -13,18 +13,26 @@ export const MaimaiDifficulty = z.enum(['basic', 'advanced', 'expert', 'master',
 
 export const MaimaiVersion = z.enum(MAIMAI_VERSION_SLUGS);
 
+/** A rating value and its colored plate image, as shown on player and friend cards. */
+export const MaimaiPlayerRating = z.object({
+  value: z.number().int().nonnegative(),
+  color: z.url().nullable().optional(),
+});
+
+/** A title and its rarity (plate color), as shown on player and friend cards. */
+export const MaimaiTitle = z.object({
+  value: z.string().nullable().optional(),
+  typeUrl: z.url().nullable().optional(),
+  type: z.enum(['rainbow', 'gold', 'silver', 'bronze', 'normal']).nullable().optional(),
+});
+
+export type MaimaiTitle = z.infer<typeof MaimaiTitle>;
+
 export const MaimaiProfile = z.object({
   name: z.string().nullable().optional(),
-  rating: z.object({
-    value: z.number().int().nonnegative(),
-    color: z.url().nullable().optional(),
-  }),
+  rating: MaimaiPlayerRating,
   icon: z.url().nullable().optional(),
-  title: z.object({
-    value: z.string().nullable().optional(),
-    typeUrl: z.url().nullable().optional(),
-    type: z.enum(['rainbow', 'gold', 'silver', 'bronze', 'normal']).nullable().optional(),
-  }),
+  title: MaimaiTitle,
   stars: z.number().int().nonnegative().nullable().optional(),
   playCount: z.object({
     versionPlayCount: z.number().int().nonnegative().nullable().optional(),
@@ -126,6 +134,29 @@ export const MaimaiAlbum = z.object({ photos: z.array(MaimaiAlbumPhoto) });
 
 export type MaimaiAlbum = z.infer<typeof MaimaiAlbum>;
 
+export const MaimaiFriend = z.object({
+  /** maimai DX NET friend code (`idx`), digits only. */
+  friendCode: z.string().regex(/^\d+$/),
+  name: z.string(),
+  rating: MaimaiPlayerRating,
+  icon: z.url().nullable(),
+  title: MaimaiTitle,
+  /** Dan (course) rank badge image. */
+  courseRank: z.url().nullable(),
+  /** Class rank badge image. */
+  classRank: z.url().nullable(),
+  stars: z.number().int().nonnegative().nullable(),
+  favorite: z.boolean(),
+  /** Registered as one of the player's rivals. */
+  rival: z.boolean(),
+});
+
+export type MaimaiFriend = z.infer<typeof MaimaiFriend>;
+
+export const MaimaiFriends = z.object({ friends: z.array(MaimaiFriend) });
+
+export type MaimaiFriends = z.infer<typeof MaimaiFriends>;
+
 // Elysia parses `a=x` to a string and `a=x,y` / `a=x&a=y` to an array. No transform here:
 // the OpenAPI generator cannot represent one.
 const oneOrMany = <T extends z.ZodType>(item: T) =>
@@ -152,6 +183,10 @@ export const MaimaiPhotoLinkQuery = z.object({ token: z.string().min(1) });
 
 export type MaimaiPhotoLinkQuery = z.infer<typeof MaimaiPhotoLinkQuery>;
 
+export const MaimaiFriendsQuery = z.object({ name: z.string().min(1).max(100).optional() });
+
+export type MaimaiFriendsQuery = z.infer<typeof MaimaiFriendsQuery>;
+
 export const MaimaiCookieHeaders = z.object({
   'x-maimai-cookie': z.string().min(1),
 });
@@ -174,9 +209,14 @@ export const MaimaiAlbumResponse = z.object({ data: MaimaiAlbum });
 
 export type MaimaiAlbumResponse = z.infer<typeof MaimaiAlbumResponse>;
 
+export const MaimaiFriendsResponse = z.object({ data: MaimaiFriends });
+
+export type MaimaiFriendsResponse = z.infer<typeof MaimaiFriendsResponse>;
+
 export const maimaiModel = new Elysia({ name: 'maimai.model' }).model({
   MaimaiProfileResponse,
   MaimaiRatingResponse,
   MaimaiStatsResponse,
   MaimaiAlbumResponse,
+  MaimaiFriendsResponse,
 });

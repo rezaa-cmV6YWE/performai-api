@@ -8,6 +8,8 @@ import {
 } from '@/lib/games/maimai/consts';
 import { maimaiFetch } from '@/lib/games/maimai/http';
 import { fetchAlbumPhoto, fetchAlbumPhotos } from '@/lib/games/maimai/parser/album';
+import { fetchFriends } from '@/lib/games/maimai/parser/friends';
+import { normalizeName } from '@/lib/games/maimai/parser/name';
 import {
   parseActiveCollection,
   parseCircle,
@@ -30,6 +32,8 @@ import { assertResponsesOk } from '@/lib/shared/http';
 import type { LoginBody } from '@/modules/common/model';
 import type {
   MaimaiAlbum,
+  MaimaiFriends,
+  MaimaiFriendsQuery,
   MaimaiProfileExtended,
   MaimaiRating,
   MaimaiRatingSong,
@@ -132,6 +136,13 @@ export abstract class MaimaiService {
 
   static async albumPhoto(token: string, photoId: string): Promise<Blob> {
     return fetchAlbumPhoto(openPhotoLink(token, photoId), photoId);
+  }
+
+  static async friends(cookie: string, { name }: MaimaiFriendsQuery): Promise<MaimaiFriends> {
+    const friends = await fetchFriends(await ensureMaimaiSession(cookie));
+    if (name === undefined) return { friends };
+    const needle = normalizeName(name);
+    return { friends: friends.filter((friend) => normalizeName(friend.name).includes(needle)) };
   }
 }
 

@@ -4,6 +4,7 @@ import { commonModel, errorBody } from '@/modules/common/model';
 import {
   MaimaiAlbumPhotoParams,
   MaimaiCookieHeaders,
+  MaimaiFriendsQuery,
   maimaiModel,
   MaimaiPhotoLinkQuery,
   MaimaiServerParams,
@@ -105,6 +106,23 @@ export const maimaiModule = new Elysia({
         summary: 'Get Player Album',
         description:
           'Lists the photos in the player album (result screens saved at the cabinet), newest first as shown on maimai DX NET: song, chart type, difficulty (including `utage`), time taken (JST) and arcade. `image` is a relative link (`/v1/intl/maimai/album/{photoId}?token=…`) that serves the JPEG without the cookie header, so it works as a plain `<img src>` after prefixing the API origin; it expires after 1 hour, and anyone holding it can load that photo until then. `sourceUrl` is the maimai DX NET URL, which serves the photo only to the player session.',
+      },
+    }
+  )
+  .get(
+    '/friends',
+    async ({ headers, query }) => ({
+      data: await MaimaiService.friends(headers['x-maimai-cookie'], query),
+    }),
+    {
+      params: MaimaiServerParams,
+      headers: MaimaiCookieHeaders,
+      query: MaimaiFriendsQuery,
+      response: { 200: 'MaimaiFriendsResponse' },
+      detail: {
+        summary: 'Get Friends',
+        description:
+          "Lists the player's friends on maimai DX NET in page order, across every friend list page: friend code, name, icon, rating with its plate color, title with its rarity, dan (course) and class rank badges, stars, and whether they are a favorite or a rival. `name` filters this list by a case-insensitive substring of the friend name (full-width characters match their ASCII form); it does not search for new players to add.",
       },
     }
   )

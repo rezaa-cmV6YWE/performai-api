@@ -52,9 +52,10 @@ Compact orientation for coding sessions on `performai-api`.
 7. `GET /v1/intl/maimai/stats`: Requires `x-maimai-cookie` header. Exact grade / full combo / full sync counts over every chart (played or not), as `summary` plus per-level `levels`. Optional `version` (slug from `MAIMAI_VERSION_SLUGS`, e.g. `prism-plus`) and `difficulty` filters; each takes one value, a comma list, or repeated keys.
 8. `GET /v1/intl/maimai/album`: Requires `x-maimai-cookie` header. Lists album photos in page order (`name`, `type`, `difficulty` incl. `utage`, `takenAt` JST ISO datetime, `photoId`, `image` signed relative link valid 1 hour, `sourceUrl` maimai DX NET photo URL, `venue`).
 9. `GET /v1/intl/maimai/album/:photoId?token=…`: No header; the signed link from `/album` (`image`). Returns the photo JPEG fetched with the sealed session (maimai DX NET answers requests without the session with an empty body). 401 `AUTH_ERROR` for an invalid, mismatched or expired token or a rejected session; 404 `NOT_FOUND` for an unknown photo.
-10. `POST /v1/intl/chunithm/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
-11. `GET /v1/intl/chunithm/profile`: Requires `x-chunithm-cookie` header. Fetches player profile data.
-12. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates New 20 + Old 30 rating breakdown (50 songs total).
+10. `GET /v1/intl/maimai/friends`: Requires `x-maimai-cookie` header. Lists the player's friends in page order across all friend list pages: `friendCode`, `name`, `icon`, plus profile-shaped `rating` (`value`, `color` plate) and `title` (`value`, `typeUrl`, `type` rarity), `courseRank` (dan), `classRank`, `stars`, `favorite`, `rival`. Optional `name` (1–100 chars) filters the existing list by case-insensitive, NFKC-normalized substring; it never uses SEGA's add-friend search.
+11. `POST /v1/intl/chunithm/login`: Authenticates with SEGA ID credentials and returns `{ data: { cookie: "..." } }`.
+12. `GET /v1/intl/chunithm/profile`: Requires `x-chunithm-cookie` header. Fetches player profile data.
+13. `GET /v1/intl/chunithm/rating`: Requires `x-chunithm-cookie` header. Calculates New 20 + Old 30 rating breakdown (50 songs total).
 
 ## Architecture & Subsystems
 
@@ -65,8 +66,9 @@ Compact orientation for coding sessions on `performai-api`.
 - **OpenAPI Plugin (`src/plugins/openapi.ts`):** `@elysiajs/openapi` configured with Scalar provider at `/docs` and OpenAPI JSON at `/docs/json`. Tagged for Maimai and Chunithm endpoints.
 - **Shared SEGA Auth (`src/lib/shared/sega-auth.ts`):** Performs 3-step SEGA ID redirect dance parameterized by `SegaAuthConfig` (`siteId`, `redirectUrl`, `backUrl`, `allowedCookies`); preserves session cookies including `clal` token; provides `refreshSegaSession` to exchange `clal` for fresh IP-bound session cookies (`_t`, `userId`) and `ensureSegaSession` to do so only when the cookie has `clal` but no `_t` (wrapped per game as `ensureMaimaiSession` / `ensureChunithmSession`). Concurrent `ensureSegaSession` calls with the same `clal` share one in-flight exchange: SEGA revokes a `clal` exchanged concurrently.
 - **Chunithm lamps (`src/lib/games/chunithm/lamps.ts`):** Fetches per-difficulty record pages to fill combo/chain lamps missing from the rating pages.
+- **Friends parser (`src/lib/games/maimai/parser/friends.ts`):** Scrapes `/friend/` `.see_through_block`s with exactly one distinct friend code (`input[name=idx]`, the `.pager` input excluded); images are matched by path (`/img/Icon/`, `rating_base_`, `/img/course/`, `/img/class/`), title via `parseTitle` shared with the profile parser, favorite = `favoriteOff` form, rival = `rivalOff` form or `btn_friend_rivaldrop`. Pages sequentially with `/friend/pages/?idx=N&type=next` (N = the page being left) until the `FRIENDS n/100` total is reached (or a page adds no new code when the total is missing), max 10 pages, deduping by friend code; logs a warning when the list ends short of the total. maimai DX NET rotates `_t` on every response and redirects a pager request with an older `_t` to the pager without its query (page 1 again), so each page request sends the cookie from the previous response (`maimaiSessionFetch`). Checked live: the `_t` bounce, and a full 100-friend list across 10 pages. Card field selectors come from community clients (derakkuma, maimainet-tools, JiETNG).
 - **Shared Cookie handling (`src/lib/shared/cookies.ts`):** Custom Set-Cookie parser, cookie bag formatter, and cookie merger avoiding library bugs with comma-containing cookie values (e.g. `Expires`).
-- **Shared HTTP client (`src/lib/shared/http.ts`):** `followRedirects` (redirect chasing, cookie jar preservation, `User-Agent`, auth-redirect detection), `createGameFetch(referer)` factory for per-game fetchers, and `assertResponsesOk(game, responses)` (401/403 → `AuthError`, other non-ok → `FetchError` with upstream status).
+- **Shared HTTP client (`src/lib/shared/http.ts`):** `followRedirects` (redirect chasing, cookie jar preservation, `User-Agent`, auth-redirect detection), `createGameFetch(referer)` factory for per-game fetchers, `createGameSessionFetch` (same, also returns the cookie updated by `Set-Cookie`, for stateful pages), and `assertResponsesOk(game, responses)` (401/403 → `AuthError`, other non-ok → `FetchError` with upstream status).
 - **Chunithm Rating calculation (`src/lib/games/chunithm/rating/calculator.ts`):** Exact rating formulas mapping score and internal level to individual song rating, and aggregating New 20 + Old 30 (divided by 50) into the overall player rating.
 - **Chunithm OtogeDB Integration (`src/lib/games/chunithm/songs/otoge-db.ts`):** Fetches song metadata from OtogeDB (`music-ex-intl.json`) matching song `id` directly to Chunithm-Net's `idx`, resolving chart internal levels and jacket images.
 - **Chunithm Rating parser (`src/lib/games/chunithm/parser/rating.ts`):** Scrapes New 20 and Old 30 entries (`id`, `difficulty`, `score`, `title`) from Chunithm-net HTML.
@@ -107,4 +109,7 @@ Compact orientation for coding sessions on `performai-api`.
 - [OtogeDB](https://github.com/zvuc/otoge-db)
 - [Tomomai](https://github.com/shedaniel/tomomai)
 - [Chuni Penguin](https://github.com/beer-psi/chuni-penguin)
+- [derakkuma](https://tangled.org/t1c.dev/derakkuma)
+- [maimainet-tools](https://github.com/xtpor/maimainet-tools)
+- [JiETNG maimai DX bot](https://github.com/Matsuk1/JiETNG-maimai-dx-bot)
 - [ElysiaJS](https://elysiajs.com)

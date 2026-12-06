@@ -915,3 +915,185 @@ describe('GET /v1/intl/maimai/stats', () => {
     });
   });
 });
+
+// -- friends ----------------------------------------------------------------------------------
+
+function getFriends(query = '', cookie = COOKIE) {
+  return app.handle(
+    new Request(`http://localhost/v1/intl/maimai/friends${query}`, {
+      headers: { 'x-maimai-cookie': cookie },
+    })
+  );
+}
+
+function friendBlock(code: string, name: string, rating: number, favorite = false): string {
+  return `
+    <div class="see_through_block m_15 p_10 t_l f_0">
+      <div class="basic_block p_10 f_0">
+        <img class="w_112 f_l" src="${SEGA}/img/Icon/${code}.png">
+        <div class="name_block t_l f_l f_16 underline">${name}</div>
+        <img class="h_30 f_r" src="${SEGA}/img/rating_base_gold.png">
+        <div class="rating_block">${rating}</div>
+        <img class="h_35 f_l" src="${SEGA}/img/course/course_rank_05.png">
+        <img class="h_35 f_l" src="${SEGA}/img/class/class_rank_b_01.png">
+        <div class="trophy_block trophy_Silver"><span>Newbie</span></div>
+        <div class="p_l_10 f_l f_14"><img src="${SEGA}/img/icon_star.png">×${Number(code) % 50}</div>
+      </div>
+      <form action="${SEGA}/friend/${favorite ? 'favoriteOff' : 'favoriteOn'}/" method="post">
+        <input type="hidden" name="idx" value="${code}">
+      </form>
+      <form action="${SEGA}/friend/${favorite ? 'rivalOff' : 'rivalOn'}/" method="post">
+        <input type="hidden" name="idx" value="${code}">
+      </form>
+    </div>`;
+}
+
+const PAGER = '<form><input type="hidden" name="idx" value="1" class="pager"></form>';
+
+/** Page 1 totals 3 friends; the next page repeats Bob and adds maiden. */
+const FRIEND_PAGES: Record<string, string> = {
+  [`${SEGA}/friend/`]: `<html><body>
+    <div>FAVORITE FRIENDS<span class="f_14 f_b">1</span>/20</div>
+    <div>FRIENDS<span class="f_14 f_b">3</span>/100</div>
+    ${friendBlock('111', 'ＭａｉＬｏｖｅｒ', 15000, true)}
+    ${friendBlock('222', 'Bob', 12000)}
+    ${PAGER}
+  </body></html>`,
+  [`${SEGA}/friend/pages/?idx=1&type=next`]: `<html><body>
+    ${friendBlock('222', 'Bob', 12000)}
+    ${friendBlock('333', 'maiden', 9000)}
+  </body></html>`,
+};
+
+/**
+ * Like maimai DX NET's friend list: every response rotates `_t`; a pager request with an older
+ * `_t` redirects to the pager without its query, which serves page 1. An unknown `_t` goes to
+ * login.
+ */
+function friendSite(pages: Record<string, string>): Upstream {
+  const issued = new Set([cookieJar(COOKIE)._t]);
+  let latest = cookieJar(COOKIE)._t;
+  return (url, init) => {
+    const { _t: token } = cookieJar(new Headers(init.headers).get('cookie'));
+    if (!issued.has(token)) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: `${GATEWAY}/login?site_id=maimaidxex` },
+      });
+    }
+    if (url.startsWith(`${SEGA}/friend/pages/`) && token !== latest) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: `${SEGA}/index.php/friend/pages/` },
+      });
+    }
+    const html = url === `${SEGA}/index.php/friend/pages/` ? pages[`${SEGA}/friend/`] : pages[url];
+    if (html === undefined) return undefined;
+    latest = `t${issued.size}`;
+    issued.add(latest);
+    return new Response(html, { headers: { 'set-cookie': `_t=${latest}; Path=/` } });
+  };
+}
+
+const friend = (friendCode: string, name: string, rating: number, favorite = false) => ({
+  friendCode,
+  name,
+  rating: { value: rating, color: `${SEGA}/img/rating_base_gold.png` },
+  icon: `${SEGA}/img/Icon/${friendCode}.png`,
+  title: { value: 'Newbie', typeUrl: `${SEGA}/img/trophy_silver.png`, type: 'silver' },
+  courseRank: `${SEGA}/img/course/course_rank_05.png`,
+  classRank: `${SEGA}/img/class/class_rank_b_01.png`,
+  stars: Number(friendCode) % 50,
+  favorite,
+  rival: favorite,
+});
+
+describe('GET /v1/intl/maimai/friends', () => {
+  it('pages until the friend total is reached, in order, without repeats', async () => {
+    const fetchMock = stubFetch(friendSite(FRIEND_PAGES));
+
+    const res = await getFriends();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        friends: [
+          friend('111', 'ＭａｉＬｏｖｅｒ', 15000, true),
+          friend('222', 'Bob', 12000),
+          friend('333', 'maiden', 9000),
+        ],
+      },
+    });
+    const calls = upstreamCalls(fetchMock);
+    expect(calls.map(({ url }) => url)).toEqual(Object.keys(FRIEND_PAGES));
+    // Each request carries the `_t` the previous response set.
+    expect(calls.map(({ headers }) => cookieJar(headers.get('cookie'))._t)).toEqual(['abc', 't1']);
+  });
+
+  it('without a friend total, stops at the first page that adds nobody', async () => {
+    const pages: Record<string, string> = {
+      [`${SEGA}/friend/`]: `<html><body>${friendBlock('111', 'A', 1)}</body></html>`,
+      [`${SEGA}/friend/pages/?idx=1&type=next`]: `<html><body>${friendBlock('222', 'B', 2)}</body></html>`,
+      [`${SEGA}/friend/pages/?idx=2&type=next`]: `<html><body>${friendBlock('222', 'B', 2)}</body></html>`,
+    };
+    const fetchMock = stubFetch(friendSite(pages));
+
+    const res = await getFriends();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: { friends: [{ friendCode: '111' }, { friendCode: '222' }] },
+    });
+    expect(upstreamCalls(fetchMock).map(({ url }) => url)).toEqual(Object.keys(pages));
+  });
+
+  it('does not request further pages when page 1 holds every friend', async () => {
+    const pages: Record<string, string> = {
+      [`${SEGA}/friend/`]: `<html><body><div>FRIENDS 1/100</div>${friendBlock('111', 'A', 1)}</body></html>`,
+    };
+    const fetchMock = stubFetch(friendSite(pages));
+
+    expect((await getFriends()).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters by a case-insensitive, width-insensitive name substring', async () => {
+    stubFetch(friendSite(FRIEND_PAGES));
+
+    const res = await getFriends('?name=MAI');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        friends: [friend('111', 'ＭａｉＬｏｖｅｒ', 15000, true), friend('333', 'maiden', 9000)],
+      },
+    });
+  });
+
+  it('returns an empty list when no friend name matches', async () => {
+    stubFetch(friendSite(FRIEND_PAGES));
+
+    const res = await getFriends('?name=zzz');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { friends: [] } });
+  });
+
+  it('rejects an empty name with 422 without calling SEGA', async () => {
+    const fetchMock = stubFetch(friendSite(FRIEND_PAGES));
+
+    const res = await getFriends('?name=');
+
+    expect(res.status).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 AUTH_ERROR when SEGA does not accept the session', async () => {
+    stubFetch(friendSite(FRIEND_PAGES));
+
+    const res = await getFriends('', '_t=stale; userId=1');
+
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as ErrorBody).error.code).toBe('AUTH_ERROR');
+  });
+});

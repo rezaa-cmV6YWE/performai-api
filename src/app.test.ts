@@ -142,6 +142,7 @@ describe('API routes and documentation', () => {
         '/v1/{server}/maimai/stats': ['get'],
         '/v1/{server}/maimai/album': ['get'],
         '/v1/{server}/maimai/album/{photoId}': ['get'],
+        '/v1/{server}/maimai/friends': ['get'],
         '/v1/{server}/chunithm/login': ['post'],
         '/v1/{server}/chunithm/profile': ['get'],
         '/v1/{server}/chunithm/rating': ['get'],
@@ -153,6 +154,7 @@ describe('API routes and documentation', () => {
       ['/v1/{server}/maimai/rating', 'x-maimai-cookie'],
       ['/v1/{server}/maimai/stats', 'x-maimai-cookie'],
       ['/v1/{server}/maimai/album', 'x-maimai-cookie'],
+      ['/v1/{server}/maimai/friends', 'x-maimai-cookie'],
       ['/v1/{server}/chunithm/profile', 'x-chunithm-cookie'],
       ['/v1/{server}/chunithm/rating', 'x-chunithm-cookie'],
     ])('documents %s as requiring the %s header', async (path, header) => {
