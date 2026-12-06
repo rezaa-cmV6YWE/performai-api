@@ -11,37 +11,54 @@ import {
 // getRatingFactor
 // ---------------------------------------------------------------------------
 
+// Each bracket's lower bound and the value one step (0.0001%) below it. 100.4999, 99.9999,
+// 98.9999, 96.9999 and 79.9999 are border brackets of their own; the others fall into the
+// bracket below.
 describe('getRatingFactor', () => {
-  it('returns correct factors for each achievement bracket', () => {
-    expect(getRatingFactor(100.5)).toBe(0.224);
-    expect(getRatingFactor(101.0)).toBe(0.224); // above 100.5 uses same factor
-    expect(getRatingFactor(100.0)).toBe(0.216);
-    expect(getRatingFactor(99.5)).toBe(0.211);
-    expect(getRatingFactor(99.0)).toBe(0.208);
-    expect(getRatingFactor(98.0)).toBe(0.203);
-    expect(getRatingFactor(97.0)).toBe(0.2);
-    expect(getRatingFactor(94.0)).toBe(0.168);
-    expect(getRatingFactor(90.0)).toBe(0.152);
-    expect(getRatingFactor(80.0)).toBe(0.136);
-    expect(getRatingFactor(75.0)).toBe(0.12);
-    expect(getRatingFactor(70.0)).toBe(0.112);
-    expect(getRatingFactor(60.0)).toBe(0.096);
-    expect(getRatingFactor(50.0)).toBe(0.08);
-    expect(getRatingFactor(40.0)).toBe(0.064);
-    expect(getRatingFactor(10.0)).toBe(0.016);
-    expect(getRatingFactor(0)).toBe(0);
-  });
-
-  it('uses the border factors one step below each rank threshold', () => {
-    expect(getRatingFactor(1004999 / 10000)).toBe(0.222);
-    expect(getRatingFactor(999999 / 10000)).toBe(0.214);
-    expect(getRatingFactor(994999 / 10000)).toBe(0.208);
-    expect(getRatingFactor(989999 / 10000)).toBe(0.206);
-    expect(getRatingFactor(969999 / 10000)).toBe(0.176);
-    expect(getRatingFactor(799999 / 10000)).toBe(0.128);
-    // Values just below a border fall into the regular bracket.
-    expect(getRatingFactor(1004998 / 10000)).toBe(0.216);
-    expect(getRatingFactor(969998 / 10000)).toBe(0.168);
+  it.each([
+    [101.0, 0.224],
+    [100.5, 0.224],
+    [100.4999, 0.222],
+    [100.4998, 0.216],
+    [100.0, 0.216],
+    [99.9999, 0.214],
+    [99.9998, 0.211],
+    [99.5, 0.211],
+    [99.4999, 0.208],
+    [99.0, 0.208],
+    [98.9999, 0.206],
+    [98.9998, 0.203],
+    [98.0, 0.203],
+    [97.9999, 0.2],
+    [97.0, 0.2],
+    [96.9999, 0.176],
+    [96.9998, 0.168],
+    [94.0, 0.168],
+    [93.9999, 0.152],
+    [90.0, 0.152],
+    [89.9999, 0.136],
+    [80.0, 0.136],
+    [79.9999, 0.128],
+    [79.9998, 0.12],
+    [75.0, 0.12],
+    [74.9999, 0.112],
+    [70.0, 0.112],
+    [69.9999, 0.096],
+    [60.0, 0.096],
+    [59.9999, 0.08],
+    [50.0, 0.08],
+    [49.9999, 0.064],
+    [40.0, 0.064],
+    [39.9999, 0.048],
+    [30.0, 0.048],
+    [29.9999, 0.032],
+    [20.0, 0.032],
+    [19.9999, 0.016],
+    [10.0, 0.016],
+    [9.9999, 0],
+    [0, 0],
+  ] as const)('accuracy %f → factor %f', (accuracy, factor) => {
+    expect(getRatingFactor(accuracy)).toBe(factor);
   });
 });
 
@@ -50,32 +67,63 @@ describe('getRatingFactor', () => {
 // ---------------------------------------------------------------------------
 
 describe('calculateSongRating', () => {
-  it('computes floor(factor * min(accuracy, 100.5) * internalLevel)', () => {
-    // 100.5200% → accuracy 100.52, capped at 100.5; factor 0.224; level 14.5
-    // 0.224 * 100.5 * 14.5 = 326.424 → floor → 326
-    expect(calculateSongRating(1005200, 14.5, 26, 'fc')).toBe(326);
+  // Hand-computed floor(factor * min(accuracy, 100.5) * level) for a 14.0 chart, e.g.
+  // 100.4999% → 0.222 * 100.4999 * 14 = 312.35 → 312.
+  it.each([
+    [1_010_000, 315], // capped at 100.5 → 0.224 * 100.5 * 14 = 315.17
+    [1_005_000, 315],
+    [1_004_999, 312],
+    [1_000_000, 302], // 0.216 * 100 * 14 = 302.4
+    [999_999, 299], // 0.214 * 99.9999 * 14 = 299.6
+    [995_000, 293], // 0.211 * 99.5 * 14 = 293.9
+    [990_000, 288], // 0.208 * 99 * 14 = 288.3
+    [989_999, 285], // 0.206 * 98.9999 * 14 = 285.5
+    [980_000, 278], // 0.203 * 98 * 14 = 278.5
+    [970_000, 271], // 0.2 * 97 * 14 = 271.6
+    [969_999, 239], // 0.176 * 96.9999 * 14 = 239.01
+    [940_000, 221], // 0.168 * 94 * 14 = 221.09
+    [900_000, 191], // 0.152 * 90 * 14 = 191.5
+    [800_000, 152], // 0.136 * 80 * 14 = 152.3
+    [799_999, 143], // 0.128 * 79.9999 * 14 = 143.35
+    [750_000, 126], // 0.12 * 75 * 14 = 126
+    [0, 0],
+  ] as const)('achievement %i on a 14.0 chart → %i', (achievement, rating) => {
+    expect(calculateSongRating(achievement, 14.0, 26, null)).toBe(rating);
+  });
+
+  it('floors products that are exact integers instead of dropping below them in floating point', () => {
+    // 0.12 * 77.5 * 10 = 93 and 0.152 * 90 * 12.5 = 171 exactly; naive float math lands under.
+    expect(calculateSongRating(775_000, 10.0, 26, null)).toBe(93);
+    expect(calculateSongRating(900_000, 12.5, 26, null)).toBe(171);
+  });
+
+  it('uses the internal level fractionally (14.5 vs 14.0)', () => {
+    // 0.224 * 100.5 * 14.5 = 326.42
+    expect(calculateSongRating(1_005_200, 14.5, 26, 'fc')).toBe(326);
   });
 
   it('applies +1 AP bonus on version >= 25 for ap', () => {
-    expect(calculateSongRating(1005000, 14.5, 25, 'ap')).toBe(327);
+    expect(calculateSongRating(1_005_000, 14.5, 25, 'ap')).toBe(327);
   });
 
   it('applies +1 AP bonus on version >= 25 for ap+', () => {
-    expect(calculateSongRating(1005000, 14.5, 26, 'ap+')).toBe(327);
+    expect(calculateSongRating(1_005_000, 14.5, 26, 'ap+')).toBe(327);
   });
 
-  it('does NOT apply AP bonus for fc (only ap/ap+ get it)', () => {
-    expect(calculateSongRating(1005000, 14.5, 26, 'fc')).toBe(326);
+  it('does NOT apply AP bonus for fc, fc+ or no lamp (only ap/ap+ get it)', () => {
+    expect(calculateSongRating(1_005_000, 14.5, 26, 'fc')).toBe(326);
+    expect(calculateSongRating(1_005_000, 14.5, 26, 'fc+')).toBe(326);
+    expect(calculateSongRating(1_005_000, 14.5, 26, null)).toBe(326);
   });
 
   it('does NOT apply AP bonus on versions < 25', () => {
-    expect(calculateSongRating(1005000, 14.5, 24, 'ap')).toBe(326);
-    expect(calculateSongRating(1005000, 14.5, 20, 'ap+')).toBe(326);
+    expect(calculateSongRating(1_005_000, 14.5, 24, 'ap')).toBe(326);
+    expect(calculateSongRating(1_005_000, 14.5, 20, 'ap+')).toBe(326);
   });
 
-  it('caps accuracy at 100.5 even when achievement exceeds 1005000', () => {
-    // achievement 1010000 → accuracy 101.0, capped at 100.5; same as 1005000 + factor
-    expect(calculateSongRating(1010000, 14.5, 26, 'none')).toBe(326);
+  it('adds the AP bonus on top of the base rating at lower achievements', () => {
+    // AP is possible below SSS+ too (achievement 100.0% → 302 + 1).
+    expect(calculateSongRating(1_000_000, 14.0, 26, 'ap')).toBe(303);
   });
 });
 
@@ -102,7 +150,7 @@ function makeScore(
 }
 
 describe('computeRatingSongs', () => {
-  it('splits new and old songs at versionThreshold and caps at 15 new / 35 old', () => {
+  it('takes the top 15 new and top 35 old songs, never spilling one pool into the other', () => {
     const scores: RatedScore[] = [];
     for (let i = 1; i <= 20; i++) {
       scores.push(makeScore({ songName: `New ${i}`, addedVersion: 25, rating: 300 + i }));
@@ -112,12 +160,25 @@ describe('computeRatingSongs', () => {
     }
 
     const { newRatingSongs, oldRatingSongs, rating } = computeRatingSongs(scores, 26);
-    expect(newRatingSongs.length).toBe(15);
-    expect(oldRatingSongs.length).toBe(35);
-    expect(rating).toBe(
-      newRatingSongs.reduce((s, r) => s + r.rating, 0) +
-        oldRatingSongs.reduce((s, r) => s + r.rating, 0)
+    // New 6..20 (306..320) and Old 6..40 (206..240); the leftovers are dropped, not carried over.
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(
+      Array.from({ length: 15 }, (_, i) => `New ${20 - i}`)
     );
+    expect(oldRatingSongs.map((s) => s.songName)).toEqual(
+      Array.from({ length: 35 }, (_, i) => `Old ${40 - i}`)
+    );
+    expect(rating).toBe(4695 + 7805);
+  });
+
+  it('keeps fewer than 15/35 songs when the player has fewer', () => {
+    const scores = [
+      makeScore({ songName: 'New', addedVersion: 26, rating: 300 }),
+      makeScore({ songName: 'Old', addedVersion: 10, rating: 200 }),
+    ];
+    const { newRatingSongs, oldRatingSongs, rating } = computeRatingSongs(scores, 26);
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['New']);
+    expect(oldRatingSongs.map((s) => s.songName)).toEqual(['Old']);
+    expect(rating).toBe(500);
   });
 
   it('picks the highest-rated songs first', () => {
@@ -127,8 +188,7 @@ describe('computeRatingSongs', () => {
       makeScore({ songName: 'Mid', addedVersion: 25, rating: 300 }),
     ];
     const { newRatingSongs } = computeRatingSongs(scores, 26);
-    expect(newRatingSongs[0].songName).toBe('High');
-    expect(newRatingSongs[1].songName).toBe('Mid');
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['High', 'Mid', 'Low']);
   });
 
   it('breaks rating ties by achievement (higher achievement comes first)', () => {
@@ -137,19 +197,51 @@ describe('computeRatingSongs', () => {
       makeScore({ songName: 'B', addedVersion: 25, rating: 300, achievement: 1000000 }),
     ];
     const { newRatingSongs } = computeRatingSongs(scores, 26);
-    expect(newRatingSongs[0].songName).toBe('B');
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['B', 'A']);
+  });
+
+  it('does not mutate the input array', () => {
+    const scores = [
+      makeScore({ songName: 'Low', addedVersion: 25, rating: 100 }),
+      makeScore({ songName: 'High', addedVersion: 25, rating: 500 }),
+    ];
+    computeRatingSongs(scores, 26);
+    expect(scores.map((s) => s.songName)).toEqual(['Low', 'High']);
+  });
+
+  it('counts the current and previous version as new from MAIMAI_TWO_VERSION_NEW_THRESHOLD on', () => {
+    // currentVersion 26 → versionThreshold 25: 25 and 26 are new, 24 is old.
+    const scores = [
+      makeScore({ songName: 'v26', addedVersion: 26, rating: 300 }),
+      makeScore({ songName: 'v25', addedVersion: 25, rating: 299 }),
+      makeScore({ songName: 'v24', addedVersion: 24, rating: 298 }),
+    ];
+    const { newRatingSongs, oldRatingSongs } = computeRatingSongs(scores, 26);
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['v26', 'v25']);
+    expect(oldRatingSongs.map((s) => s.songName)).toEqual(['v24']);
+  });
+
+  it('applies the two-version window at exactly MAIMAI_TWO_VERSION_NEW_THRESHOLD', () => {
+    // currentVersion 25 → versionThreshold 24.
+    const scores = [
+      makeScore({ songName: 'v25', addedVersion: 25, rating: 300 }),
+      makeScore({ songName: 'v24', addedVersion: 24, rating: 299 }),
+      makeScore({ songName: 'v23', addedVersion: 23, rating: 298 }),
+    ];
+    const { newRatingSongs, oldRatingSongs } = computeRatingSongs(scores, 25);
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['v25', 'v24']);
+    expect(oldRatingSongs.map((s) => s.songName)).toEqual(['v23']);
   });
 
   it('treats currentVersion < MAIMAI_TWO_VERSION_NEW_THRESHOLD as single-version window', () => {
-    // With currentVersion 24 (< 25 threshold), versionThreshold == currentVersion == 24
-    // So only addedVersion >= 24 counts as "new"
+    // currentVersion 24 (< 25) → versionThreshold 24: only addedVersion >= 24 is new.
     const scores: RatedScore[] = [
       makeScore({ songName: 'Exactly 24', addedVersion: 24, rating: 300 }),
       makeScore({ songName: 'Older', addedVersion: 23, rating: 300 }),
     ];
     const { newRatingSongs, oldRatingSongs } = computeRatingSongs(scores, 24);
-    expect(newRatingSongs.map((s) => s.songName)).toContain('Exactly 24');
-    expect(oldRatingSongs.map((s) => s.songName)).toContain('Older');
+    expect(newRatingSongs.map((s) => s.songName)).toEqual(['Exactly 24']);
+    expect(oldRatingSongs.map((s) => s.songName)).toEqual(['Older']);
   });
 
   it('returns empty arrays and zero rating for empty input', () => {

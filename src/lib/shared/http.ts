@@ -116,16 +116,29 @@ export async function followRedirects(
 
 export type GameFetch = (url: string, cookie: string, init?: RequestInit) => Promise<Response>;
 
-export function createGameFetch(referer: string, maintenance: MaintenanceSchedule): GameFetch {
-  return async (url, cookie, init = {}) => {
-    const { response } = await followRedirects(url, cookie, {
+/** Like `GameFetch`, but also returns the cookie updated with the response's `Set-Cookie`. */
+export type GameSessionFetch = (
+  url: string,
+  cookie: string,
+  init?: RequestInit
+) => Promise<RedirectResult>;
+
+export function createGameSessionFetch(
+  referer: string,
+  maintenance: MaintenanceSchedule
+): GameSessionFetch {
+  return (url, cookie, init = {}) =>
+    followRedirects(url, cookie, {
       ...init,
       checkAuthRedirect: true,
       maintenance,
       headers: { Referer: referer, ...init.headers },
     });
-    return response;
-  };
+}
+
+export function createGameFetch(referer: string, maintenance: MaintenanceSchedule): GameFetch {
+  const sessionFetch = createGameSessionFetch(referer, maintenance);
+  return async (url, cookie, init) => (await sessionFetch(url, cookie, init)).response;
 }
 
 /**

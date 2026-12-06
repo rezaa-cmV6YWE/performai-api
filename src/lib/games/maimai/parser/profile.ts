@@ -2,7 +2,7 @@ import { load } from 'cheerio';
 
 import { ParseError } from '@/lib/errors';
 import { MAIMAI_URLS, type MaimaiServer } from '@/lib/games/maimai/consts';
-import type { Circle, MaimaiProfile } from '@/modules/maimai/model';
+import type { Circle, MaimaiProfile, MaimaiTitle } from '@/modules/maimai/model';
 
 function resolveUrl(src: string | undefined, server: MaimaiServer): string | null {
   if (!src) return null;
@@ -18,6 +18,22 @@ function parseTitleType(className: string | undefined): MaimaiProfile['title']['
   if (className.includes('trophy_Bronze')) return 'bronze';
   if (className.includes('trophy_Normal')) return 'normal';
   return null;
+}
+
+/** A title from its `.trophy_block` class (rarity) and text, with the rarity's plate image. */
+export function parseTitle(className: string | undefined, text: string): MaimaiTitle {
+  const type = parseTitleType(className);
+  return {
+    value: text.trim() || null,
+    typeUrl: type ? `${MAIMAI_URLS.intl}/img/trophy_${type}.png` : null,
+    type,
+  };
+}
+
+/** The star count from a card's star element text (`×42`, or `x42`); null without one. */
+export function parseStars(text: string): number | null {
+  const match = text.match(/[×x](\d+)/);
+  return match ? Number(match[1]) : null;
 }
 
 function parsePlayCounts(text: string): {
@@ -62,15 +78,9 @@ export function parseProfile(html: string, server: MaimaiServer): MaimaiProfile 
   const icon = resolveUrl(iconElement.attr('src'), server);
 
   const titleElement = block.find('.trophy_block');
-  const titleText = titleElement.text().trim() || null;
-  const titleType = parseTitleType(titleElement.attr('class'));
+  const title = parseTitle(titleElement.attr('class'), titleElement.text());
 
-  const starsMatch = block
-    .find('.p_l_10.f_l.f_14')
-    .text()
-    .trim()
-    .match(/[×x](\d+)/);
-  const stars = starsMatch ? Number(starsMatch[1]) : null;
+  const stars = parseStars(block.find('.p_l_10.f_l.f_14').text());
 
   const playCountText = block.find('.t_r.f_12').text().trim();
   const playcounts = parsePlayCounts(playCountText);
@@ -83,11 +93,7 @@ export function parseProfile(html: string, server: MaimaiServer): MaimaiProfile 
     name,
     rating: { value: rating, color: ratingColor },
     icon,
-    title: {
-      value: titleText,
-      typeUrl: titleType ? `${MAIMAI_URLS.intl}/img/trophy_${titleType}.png` : null,
-      type: titleType,
-    },
+    title,
     stars,
     playCount: {
       ...playcounts,

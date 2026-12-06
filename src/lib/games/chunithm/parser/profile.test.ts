@@ -260,6 +260,9 @@ describe('Chunithm parseProfile — fallbacks and relative URLs', () => {
 describe('Chunithm parseProfile — error cases', () => {
   it('throws ParseError when .box_playerprofile is missing', () => {
     expect(() => parseProfile('<div>no block</div>', 'intl')).toThrow(ParseError);
+    expect(() => parseProfile('<div>no block</div>', 'intl')).toThrow(
+      'player page did not contain expected profile content'
+    );
   });
 
   it('throws ParseError when rating images are missing', () => {
@@ -269,9 +272,10 @@ describe('Chunithm parseProfile — error cases', () => {
       </div>
     `;
     expect(() => parseProfile(html, 'intl')).toThrow(ParseError);
+    expect(() => parseProfile(html, 'intl')).toThrow('could not find rating images');
   });
 
-  it('throws ParseError when rating format is invalid', () => {
+  it('throws ParseError when no rating image yields a digit', () => {
     const html = `
       <div class="box_playerprofile">
         <div class="player_rating">
@@ -282,6 +286,140 @@ describe('Chunithm parseProfile — error cases', () => {
       </div>
     `;
     expect(() => parseProfile(html, 'intl')).toThrow(ParseError);
+    expect(() => parseProfile(html, 'intl')).toThrow('empty rating digits');
+  });
+
+  it('throws ParseError when the rating digits do not form a number', () => {
+    const html = `
+      <div class="box_playerprofile">
+        <div class="player_rating">
+          <div class="player_rating_num_block">
+            <img src="/mobile/images/rating/rating_gold_01.png" />
+            <img src="/mobile/images/rating/rating_gold_comma.png" />
+            <img src="/mobile/images/rating/rating_gold_02.png" />
+            <img src="/mobile/images/rating/rating_gold_comma.png" />
+            <img src="/mobile/images/rating/rating_gold_03.png" />
+          </div>
+        </div>
+      </div>
+    `;
+    expect(() => parseProfile(html, 'intl')).toThrow(ParseError);
+    expect(() => parseProfile(html, 'intl')).toThrow('invalid rating format: 1.2.3');
+  });
+});
+
+describe('Chunithm parseProfile — optional sections', () => {
+  const RATING_BLOCK = `
+    <div class="player_rating">
+      <div class="player_rating_num_block">
+        <img src="/mobile/images/rating/rating_silver_09.png" />
+      </div>
+    </div>`;
+
+  it('returns null name and friend code when absent', () => {
+    const profile = parseProfile(
+      `<div class="box_playerprofile"><div class="player_name_in">  </div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(profile.name).toBeNull();
+    expect(profile.friendCode).toBeNull();
+    expect(profile.level).toBeNull();
+  });
+
+  it('parses a comma-separated level', () => {
+    const profile = parseProfile(
+      `<div class="box_playerprofile"><div class="player_lv">1,234</div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(profile.level).toBe(1234);
+  });
+
+  it('returns null overpower when the text is not in "value (percent%)" form', () => {
+    const profile = parseProfile(
+      `<div class="box_playerprofile"><div class="player_overpower_text">-</div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(profile.overpower).toBeNull();
+  });
+
+  it('skips unset honor slots and derives the type from the honor background', () => {
+    const html = `
+      <div class="box_playerprofile">
+        <div class="player_honor_short" style="background-image:url(/mobile/images/honor_bg_noSet.png)"><div></div></div>
+        <div class="player_honor_short" style="background-image:url('/mobile/images/honor_bg_rainbow.png?ver=2')">
+          <div class="honor_now_text"><span>Rainbow Title</span></div>
+        </div>
+        <div class="player_honor_short"><div class="player_honor_text"><span>Text Only</span></div></div>
+        ${RATING_BLOCK}
+      </div>`;
+
+    expect(parseProfile(html, 'intl').titles).toEqual([
+      {
+        value: 'Rainbow Title',
+        type: 'rainbow',
+        typeUrl: 'https://chunithm-net-eng.com/mobile/images/honor_bg_rainbow.png?ver=2',
+      },
+      { value: 'Text Only', type: null, typeUrl: null },
+    ]);
+  });
+
+  it('returns an empty titles array when there are no honor slots', () => {
+    const profile = parseProfile(`<div class="box_playerprofile">${RATING_BLOCK}</div>`, 'intl');
+    expect(profile.titles).toEqual([]);
+  });
+
+  it('parses a character image without a frame', () => {
+    const profile = parseProfile(
+      `<div class="box_playerprofile"><div class="player_chara"><img src="/mobile/img/c.png" /></div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(profile.character).toEqual({
+      image: 'https://chunithm-net-eng.com/mobile/img/c.png',
+      frame: null,
+    });
+  });
+
+  it('parses a team name without an emblem and an emblem without a name', () => {
+    const nameOnly = parseProfile(
+      `<div class="box_playerprofile"><div class="player_team_name">Solo</div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(nameOnly.team).toEqual({ name: 'Solo', emblem: null, emblemUrl: null });
+
+    const emblemOnly = parseProfile(
+      `<div class="box_playerprofile"><div class="player_team_emblem_silver"></div>${RATING_BLOCK}</div>`,
+      'intl'
+    );
+    expect(emblemOnly.team).toEqual({
+      name: null,
+      emblem: 'silver',
+      emblemUrl: 'https://chunithm-net-eng.com/mobile/images/team_bg_silver_mini.png',
+    });
+  });
+
+  it('parses currency with only the owned or only the total amount', () => {
+    const ownedOnly = parseProfile(
+      `<div class="box_playerprofile">${RATING_BLOCK}</div>
+       <div class="user_data_point"><div class="user_data_text">1,500</div></div>`,
+      'intl'
+    );
+    expect(ownedOnly.currency).toEqual({ owned: 1500, total: null });
+
+    const totalOnly = parseProfile(
+      `<div class="box_playerprofile">${RATING_BLOCK}</div>
+       <div class="user_data_total_point"><div class="user_data_text">9,000</div></div>`,
+      'intl'
+    );
+    expect(totalOnly.currency).toEqual({ owned: null, total: 9000 });
+  });
+
+  it('parses version play count without a total', () => {
+    const profile = parseProfile(
+      `<div class="box_playerprofile">${RATING_BLOCK}</div>
+       <div class="user_data_current_play_count"><div class="user_data_text">1,025</div></div>`,
+      'intl'
+    );
+    expect(profile.playCount).toEqual({ versionPlayCount: 1025, totalPlayCount: null });
   });
 });
 
@@ -310,7 +448,14 @@ describe('Chunithm parseActiveCollection', () => {
     expect(nameplate).toBe('https://chunithm-net-eng.com/mobile/img/14c0bda1b8026041.png');
   });
 
+  it('returns null when the nameplate container has no image', () => {
+    expect(parseActiveCollection('<div class="nameplate_now"></div>', 'intl')).toBeNull();
+  });
+
   it('throws ParseError when .nameplate_now container is missing', () => {
     expect(() => parseActiveCollection('<div>no collection</div>', 'intl')).toThrow(ParseError);
+    expect(() => parseActiveCollection('<div>no collection</div>', 'intl')).toThrow(
+      'collection page did not contain expected content'
+    );
   });
 });

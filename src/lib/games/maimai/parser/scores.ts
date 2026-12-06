@@ -23,7 +23,7 @@ export interface ScoreData {
   imageUrl?: string; // jacket filename used to match song metadata
 }
 
-function musicTypeFromIcon(iconSrc: string | undefined): 'std' | 'dx' | null {
+export function musicTypeFromIcon(iconSrc: string | undefined): 'std' | 'dx' | null {
   if (!iconSrc) return null;
   if (iconSrc.includes('music_dx.png')) return 'dx';
   if (iconSrc.includes('music_standard.png')) return 'std';
@@ -80,7 +80,18 @@ function findJacketSrc($root: ReturnType<CheerioRoot>): string | undefined {
   return undefined;
 }
 
-export function parseScoreData(html: string, difficultyNumber: number): ScoreData[] {
+/** One chart listed on a record page; `score` is null when the chart has not been played. */
+export interface ChartRecord {
+  songName: string;
+  type: 'std' | 'dx';
+  difficulty: Difficulty;
+  difficultyNumber: number;
+  level: string;
+  imageUrl?: string;
+  score: Pick<ScoreData, 'achievement' | 'dxScore' | 'fc' | 'fs'> | null;
+}
+
+export function parseChartRecords(html: string, difficultyNumber: number): ChartRecord[] {
   const $ = load(html);
   const selector = DIFFICULTY_SELECTORS[difficultyNumber];
   if (!selector) return [];
@@ -88,17 +99,12 @@ export function parseScoreData(html: string, difficultyNumber: number): ScoreDat
   const difficultyName = DIFFICULTIES[difficultyNumber];
   if (!difficultyName) return [];
 
-  const scores: ScoreData[] = [];
+  const records: ChartRecord[] = [];
 
   $(selector).each((_, element) => {
     const block = $(element);
-
-    const scoreBlocks = block.find('.music_score_block');
-    if (scoreBlocks.length === 0) {
-      return; // unplayed
-    }
-
     const parent = block.parent();
+
     const iconSrc =
       block.find('img.music_kind_icon').attr('src') ||
       parent.find('img.music_kind_icon').attr('src');
@@ -110,6 +116,22 @@ export function parseScoreData(html: string, difficultyNumber: number): ScoreDat
     if (!name) return;
 
     const level = block.find('.music_lv_block').text().trim();
+
+    const jacketSrc = findJacketSrc(block) || findJacketSrc(parent);
+    const chart = {
+      songName: name,
+      type,
+      difficulty: difficultyName,
+      difficultyNumber,
+      level,
+      imageUrl: basenameFromUrl(jacketSrc),
+    };
+
+    const scoreBlocks = block.find('.music_score_block');
+    if (scoreBlocks.length === 0) {
+      records.push({ ...chart, score: null }); // unplayed
+      return;
+    }
 
     const achievementText = scoreBlocks.eq(0).text().trim();
     const achievementMatch = achievementText.match(/(\d+\.?\d*)%/);
@@ -138,42 +160,50 @@ export function parseScoreData(html: string, difficultyNumber: number): ScoreDat
       }
     });
 
-    const jacketSrc = findJacketSrc(block) || findJacketSrc(parent);
-    const imageUrl = basenameFromUrl(jacketSrc);
-
-    scores.push({
-      songName: name,
-      type,
-      difficulty: difficultyName,
-      difficultyNumber,
-      level,
-      achievement,
-      dxScore,
-      fc,
-      fs,
-      imageUrl,
-    });
+    records.push({ ...chart, score: { achievement, dxScore, fc, fs } });
   });
 
-  return scores;
+  return records;
+}
+
+export function parseScoreData(html: string, difficultyNumber: number): ScoreData[] {
+  return parseChartRecords(html, difficultyNumber).flatMap(({ score, ...chart }) =>
+    score ? [{ ...chart, ...score }] : []
+  );
+}
+
+async function fetchRecordPage(cookie: string, difficultyNumber: number): Promise<string> {
+  const url = `${MAIMAI_URLS.intl}/record/musicGenre/search/?genre=99&diff=${difficultyNumber}`;
+  const res = await maimaiFetch(url, cookie);
+
+  assertResponsesOk('maimai', [res]);
+
+  return res.text();
 }
 
 export async function fetchScoreData(
   cookie: string,
   difficultyNumber: number
 ): Promise<ScoreData[]> {
-  const url = `${MAIMAI_URLS.intl}/record/musicGenre/search/?genre=99&diff=${difficultyNumber}`;
-  const res = await maimaiFetch(url, cookie);
-
-  assertResponsesOk('maimai', [res]);
-
-  const html = await res.text();
-  return parseScoreData(html, difficultyNumber);
+  return parseScoreData(await fetchRecordPage(cookie, difficultyNumber), difficultyNumber);
 }
 
 export async function fetchAllScoreData(cookie: string): Promise<ScoreData[]> {
   const results = await Promise.all(
     [0, 1, 2, 3, 4].map((difficulty) => fetchScoreData(cookie, difficulty))
+  );
+  return results.flat();
+}
+
+/** Every chart (played or not) on the record pages of the given difficulties. */
+export async function fetchChartRecords(
+  cookie: string,
+  difficultyNumbers: readonly number[]
+): Promise<ChartRecord[]> {
+  const results = await Promise.all(
+    difficultyNumbers.map(async (difficulty) =>
+      parseChartRecords(await fetchRecordPage(cookie, difficulty), difficulty)
+    )
   );
   return results.flat();
 }

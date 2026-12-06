@@ -10,7 +10,10 @@ export type MaimaiServer = keyof typeof MAIMAI_URLS;
 
 export const MAIMAI_BACK_URL = 'https://maimai.sega.com/';
 
-// Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST (tomomai).
+/** Album photo ids, as in `/img/photo/user/<id>` (32 hex digits observed). No `/` or `.`. */
+export const MAIMAI_PHOTO_ID_PATTERN = /^[0-9A-Za-z]+$/;
+
+// Intl daily window since 2026-09-01; Wednesdays run until 04:00 JST.
 export const MAIMAI_INTL_MAINTENANCE: MaintenanceSchedule = {
   name: 'maimai DX NET',
   startHour: 1,
@@ -118,3 +121,91 @@ export const RATING_BADGE_THRESHOLDS = [
   { minRating: 2000, name: 'green' },
   { minRating: 1, name: 'blue' },
 ] as const;
+
+/** Version id for an unknown or missing OtogeDB version code; matches no version slug. */
+export const MAIMAI_UNKNOWN_VERSION = -1;
+
+/**
+ * Version slugs for API filters; the index is the version id from VERSION_MAJOR_MAP /
+ * versionCodeToId. A new game version needs its slug appended here as well as its
+ * VERSION_MAJOR_MAP entry.
+ */
+export const MAIMAI_VERSION_SLUGS = [
+  'maimai',
+  'maimai-plus',
+  'green',
+  'green-plus',
+  'orange',
+  'orange-plus',
+  'pink',
+  'pink-plus',
+  'murasaki',
+  'murasaki-plus',
+  'milk',
+  'milk-plus',
+  'finale',
+  'dx',
+  'dx-plus',
+  'splash',
+  'splash-plus',
+  'universe',
+  'universe-plus',
+  'festival',
+  'festival-plus',
+  'buddies',
+  'buddies-plus',
+  'prism',
+  'prism-plus',
+  'circle',
+  'circle-plus',
+] as const;
+
+export type MaimaiVersionSlug = (typeof MAIMAI_VERSION_SLUGS)[number];
+
+/** Achievement grades, best first. */
+export const MAIMAI_GRADES = [
+  'SSS+',
+  'SSS',
+  'SS+',
+  'SS',
+  'S+',
+  'S',
+  'AAA',
+  'AA',
+  'A',
+  'BBB',
+  'BB',
+  'B',
+  'C',
+  'D',
+] as const;
+
+export type MaimaiGrade = (typeof MAIMAI_GRADES)[number];
+
+/** Minimum achievement (10000x, e.g. 1005000 for 100.5%) for each grade. */
+export const MAIMAI_GRADE_THRESHOLDS: Record<MaimaiGrade, number> = {
+  'SSS+': 1_005_000,
+  SSS: 1_000_000,
+  'SS+': 995_000,
+  SS: 990_000,
+  'S+': 980_000,
+  S: 970_000,
+  AAA: 940_000,
+  AA: 900_000,
+  A: 800_000,
+  BBB: 750_000,
+  BB: 700_000,
+  B: 600_000,
+  C: 500_000,
+  D: 0,
+};
+
+/** Full combo lamps as returned by parseFcFromSrc, best first. */
+export const MAIMAI_COMBO_STATUSES = ['ap+', 'ap', 'fc+', 'fc'] as const;
+
+export type MaimaiComboStatus = (typeof MAIMAI_COMBO_STATUSES)[number];
+
+/** Full sync lamps as returned by parseFsFromSrc, best first. */
+export const MAIMAI_SYNC_STATUSES = ['fdx+', 'fdx', 'fs+', 'fs', 'sync'] as const;
+
+export type MaimaiSyncStatus = (typeof MAIMAI_SYNC_STATUSES)[number];

@@ -50,9 +50,13 @@ export function calculateSongRating(
 }
 
 export function computeTotalRating(
-  oldRatingScores: readonly number[],
-  newRatingScores: readonly number[]
+  newRatingScores: readonly number[],
+  oldRatingScores: readonly number[]
 ): number {
-  const sum = [...oldRatingScores, ...newRatingScores].reduce((acc, r) => acc + r, 0);
-  return Math.floor((sum / 50) * 100) / 100;
+  // Sum in integer hundredths: summing 0.01-step floats drifts and can floor one step too low.
+  const hundredths = [...newRatingScores, ...oldRatingScores].reduce(
+    (acc, r) => acc + Math.round(r * 100),
+    0
+  );
+  return Math.floor(hundredths / 50) / 100;
 }

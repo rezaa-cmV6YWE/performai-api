@@ -54,33 +54,34 @@ export abstract class ChunithmService {
     const session = await ensureChunithmSession(cookie);
     const baseUrl = CHUNITHM_URLS[server];
 
-    const [otogeDb, best30Res, recent10Res] = await Promise.all([
+    const [otogeDb, newRes, oldRes] = await Promise.all([
       fetchChunithmOtogeDb(server),
-      chunithmFetch(`${baseUrl}/home/playerData/ratingDetailBest/`, session),
       chunithmFetch(`${baseUrl}/home/playerData/ratingDetailRecent/`, session),
+      chunithmFetch(`${baseUrl}/home/playerData/ratingDetailBest/`, session),
     ]);
-    assertResponsesOk('chunithm', [best30Res, recent10Res]);
+    assertResponsesOk('chunithm', [newRes, oldRes]);
 
-    const [best30Html, new20Html] = await Promise.all([best30Res.text(), recent10Res.text()]);
+    const [newHtml, oldHtml] = await Promise.all([newRes.text(), oldRes.text()]);
 
-    const rawBest30 = parseChunithmRatingList(best30Html);
-    const rawNew20 = parseChunithmRatingList(new20Html);
+    const rawNewSongs = parseChunithmRatingList(newHtml);
+    const rawOldSongs = parseChunithmRatingList(oldHtml);
 
-    const difficulties = Array.from(new Set([...rawBest30, ...rawNew20].map((r) => r.difficulty)));
+    const difficulties = Array.from(
+      new Set([...rawNewSongs, ...rawOldSongs].map((r) => r.difficulty))
+    );
 
-    const token =
-      parseCookies(session).get('_t') ?? extractToken(best30Html) ?? extractToken(new20Html);
+    const token = parseCookies(session).get('_t') ?? extractToken(newHtml) ?? extractToken(oldHtml);
 
     const lamps = token
       ? await fetchChunithmDifficultyLamps(baseUrl, session, token, difficulties)
       : new Map<string, ChunithmLampRecord>();
 
-    const oldRatingSongs = rawBest30.map((r) => toRatingSong(r, otogeDb, lamps, server));
-    const newRatingSongs = rawNew20.map((r) => toRatingSong(r, otogeDb, lamps, server));
+    const newRatingSongs = rawNewSongs.map((r) => toRatingSong(r, otogeDb, lamps, server));
+    const oldRatingSongs = rawOldSongs.map((r) => toRatingSong(r, otogeDb, lamps, server));
 
     const rating = computeTotalRating(
-      oldRatingSongs.map((s) => s.rating),
-      newRatingSongs.map((s) => s.rating)
+      newRatingSongs.map((s) => s.rating),
+      oldRatingSongs.map((s) => s.rating)
     );
 
     return {

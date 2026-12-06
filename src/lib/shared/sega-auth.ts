@@ -77,8 +77,9 @@ export async function loginSega(
     throw new AuthError('invalid credentials');
   }
 
-  const baseOrigin = new URL(config.redirectUrl).origin;
-  if (!location.includes(baseOrigin)) {
+  // Exact origin match: a substring check accepts e.g. https://evil.example/?r=<origin>, and
+  // the next hop would carry clal and the pre-login cookies there.
+  if (URL.parse(location)?.origin !== new URL(config.redirectUrl).origin) {
     throw new GameError('unexpected login redirect', 'UNEXPECTED_REDIRECT', 500);
   }
 
@@ -132,11 +133,26 @@ export async function refreshSegaSession(
 }
 
 /**
+ * clal exchanges in flight, by site and token. SEGA revokes a clal token that is exchanged
+ * concurrently (observed: 10 parallel requests → one session, then every later exchange fails).
+ */
+const refreshing = new Map<string, Promise<string>>();
+
+/**
  * Returns `cookie` unchanged when it already has a session (`_t`) or has no `clal` to refresh
- * from; otherwise exchanges `clal` for fresh IP-bound session cookies.
+ * from; otherwise exchanges `clal` for fresh IP-bound session cookies. Concurrent calls with the
+ * same `clal` share one exchange.
  */
 export async function ensureSegaSession(config: SegaAuthConfig, cookie: string): Promise<string> {
   const cookies = parseCookies(cookie);
-  if (cookies.has('_t') || !cookies.has('clal')) return cookie;
-  return refreshSegaSession(config, cookie);
+  const clal = cookies.get('clal');
+  if (cookies.has('_t') || !clal) return cookie;
+
+  const key = `${config.siteId}:${clal}`;
+  let session = refreshing.get(key);
+  if (!session) {
+    session = refreshSegaSession(config, cookie).finally(() => refreshing.delete(key));
+    refreshing.set(key, session);
+  }
+  return session;
 }
