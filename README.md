@@ -10,6 +10,22 @@ Scraper and rating calculation API for SEGA arcade rhythm games (maimai, CHUNITH
 
 Currently supports **maimai International (`intl`)** (full authentication, profile, score parsing, New 15 + Old 35 DX Rating, stats, album, friends) and **CHUNITHM International (`intl`)** (login, profile, New 20 + Old 30 Rating). JP and CN servers and other rhythm games are planned.
 
+## Tech Stack
+
+<a href="https://elysiajs.com"><img src="https://elysiajs.com/assets/elysia_v.webp" alt="Elysia" width="240"></a>
+
+| Area                | Tools                                                                                                                                           |
+| :------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime & tooling   | [Bun](https://bun.sh/) (runtime, package manager, test runner), [TypeScript](https://www.typescriptlang.org/) (strict)                          |
+| Web framework       | [Elysia](https://elysiajs.com/)                                                                                                                 |
+| Validation          | [Zod](https://zod.dev/)                                                                                                                         |
+| API docs            | [@elysiajs/openapi](https://elysiajs.com/plugins/openapi) with [Scalar](https://scalar.com/)                                                    |
+| Scraping            | [Cheerio](https://cheerio.js.org/)                                                                                                              |
+| Logging             | [pino](https://getpino.io/), [pino-pretty](https://github.com/pinojs/pino-pretty)                                                               |
+| Lint & format       | [Oxlint](https://oxc.rs/docs/guide/usage/linter), [Oxfmt](https://oxc.rs/docs/guide/usage/formatter)                                            |
+| Git hooks & commits | [Husky](https://typicode.github.io/husky/), [lint-staged](https://github.com/lint-staged/lint-staged), [commitlint](https://commitlint.js.org/) |
+| CI & releases       | GitHub Actions, [semantic-release](https://semantic-release.gitbook.io/)                                                                        |
+
 ---
 
 ## Getting Started
@@ -193,3 +209,6 @@ src/
 - [OtogeDB](https://github.com/zvuc/otoge-db)
 - [Tomomai](https://github.com/shedaniel/tomomai)
 - [Chuni Penguin](https://github.com/beer-psi/chuni-penguin)
+- [derakkuma](https://tangled.org/t1c.dev/derakkuma)
+- [maimainet-tools](https://github.com/xtpor/maimainet-tools)
+- [JiETNG maimai DX bot](https://github.com/Matsuk1/JiETNG-maimai-dx-bot)
