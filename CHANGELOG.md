@@ -1,3 +1,9 @@
+# [1.3.0](https://github.com/rezaa-cmV6YWE/performai-api/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+### Features
+
+- fall back to zetaraku arcade-songs for song data ([2c06b1b](https://github.com/rezaa-cmV6YWE/performai-api/commit/2c06b1bedaf991ed15e2fa454e0e524c07728f60))
+
 # [1.2.0](https://github.com/rezaa-cmV6YWE/performai-api/compare/v1.1.0...v1.2.0) (2026-12-06)
 
 ### Bug Fixes
