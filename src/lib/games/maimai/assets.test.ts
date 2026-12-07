@@ -26,6 +26,11 @@ describe('getJacketUrl', () => {
   it('returns null for empty string', () => {
     expect(getJacketUrl('')).toBeNull();
   });
+
+  it('returns an absolute jacket URL (zetaraku fallback) unchanged', () => {
+    const url = 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover/abc.png';
+    expect(getJacketUrl(url)).toBe(url);
+  });
 });
 
 // ---------------------------------------------------------------------------

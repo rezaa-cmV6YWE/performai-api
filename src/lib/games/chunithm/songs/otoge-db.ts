@@ -7,13 +7,17 @@ import {
   type Difficulty,
   OTOGEDB_INTL_URL,
 } from '@/lib/games/chunithm/consts';
-import { DEFAULT_HEADERS } from '@/lib/shared/consts';
+import { DEFAULT_HEADERS, SONG_DATA_TIMEOUT_MS } from '@/lib/shared/consts';
 import { upstreamFetch } from '@/lib/shared/http';
+import { normalizeName } from '@/lib/shared/name';
+import type { SongDataSource } from '@/lib/shared/song-data';
 
 export interface ChunithmChartMeta {
   title: string;
   level: string;
   internalLevel: number | null;
+  /** True when the source has no chart constant and `internalLevel` comes from `level`. */
+  internalLevelEstimated: boolean;
   imageUrl: string | null;
 }
 
@@ -26,7 +30,11 @@ export interface ChunithmSongMeta {
 }
 
 export interface ChunithmOtogeDb {
+  source: SongDataSource;
+  /** Keyed by CHUNITHM-NET `idx` (OtogeDB). */
   byId: Map<string, ChunithmSongMeta>;
+  /** Keyed by normalized title, for sources without an `idx` (zetaraku). */
+  byTitle: Map<string, ChunithmSongMeta>;
 }
 
 interface OtogeDbRawSong {
@@ -47,11 +55,16 @@ interface OtogeDbRawSong {
   [key: string]: unknown;
 }
 
+/** A chart constant such as "14.3", or null when blank or not a number. */
+export function parseChartConstant(value: string | undefined): number | null {
+  if (!value || value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 export function parseInternalLevel(internalVal?: string, displayVal?: string): number | null {
-  if (internalVal && internalVal.trim() !== '') {
-    const num = Number(internalVal);
-    if (Number.isFinite(num)) return num;
-  }
+  const constant = parseChartConstant(internalVal);
+  if (constant !== null) return constant;
   if (displayVal && displayVal.trim() !== '') {
     const trimmed = displayVal.trim();
     if (trimmed.endsWith('+')) {
@@ -69,6 +82,7 @@ export async function fetchChunithmOtogeDb(
 ): Promise<ChunithmOtogeDb> {
   const res = await upstreamFetch(OTOGEDB_INTL_URL, {
     headers: DEFAULT_HEADERS,
+    signal: AbortSignal.timeout(SONG_DATA_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -87,16 +101,14 @@ export async function fetchChunithmOtogeDb(
       const { displayKey, internalKey } = DIFF_KEY_MAP[diff];
       const displayVal = raw[displayKey];
       if (typeof displayVal === 'string' && displayVal.trim() !== '') {
-        const internalVal = raw[internalKey];
-        const internalLevel = parseInternalLevel(
-          typeof internalVal === 'string' ? internalVal : undefined,
-          displayVal
-        );
+        const rawInternal = raw[internalKey];
+        const internalVal = typeof rawInternal === 'string' ? rawInternal : undefined;
 
         charts[diff] = {
           title: raw.title,
           level: displayVal.trim(),
-          internalLevel,
+          internalLevel: parseInternalLevel(internalVal, displayVal),
+          internalLevelEstimated: parseChartConstant(internalVal) === null,
           imageUrl,
         };
       }
@@ -111,13 +123,31 @@ export async function fetchChunithmOtogeDb(
     });
   }
 
-  return { byId };
+  return { source: 'otoge-db', byId, byTitle: new Map() };
 }
 
+/** Whether `constant` is in the band of display level `level`: "13" is 13.0–13.4, "13+" 13.5–13.9. */
+function isInLevelBand(constant: number, level: string): boolean {
+  const plus = level.endsWith('+');
+  const base = Number(plus ? level.slice(0, -1) : level) + (plus ? 0.5 : 0);
+  // Constants have one decimal; the epsilon absorbs float error in `base + 0.5`.
+  return constant >= base - 1e-9 && constant < base + 0.5 - 1e-9;
+}
+
+/**
+ * The chart for a CHUNITHM-NET record: by `idx`, else by title. A title match also replaces an
+ * estimated internal level of the `idx` match (keeping its INTL level and jacket), unless the
+ * constant falls outside that INTL level (JP re-rated the chart).
+ */
 export function findChunithmChart(
   otogeDb: ChunithmOtogeDb,
-  songId: string,
-  difficulty: Difficulty
+  record: { id: string; title: string; difficulty: Difficulty }
 ): ChunithmChartMeta | undefined {
-  return otogeDb.byId.get(songId)?.charts[difficulty];
+  const exact = otogeDb.byId.get(record.id)?.charts[record.difficulty];
+  if (exact && !exact.internalLevelEstimated) return exact;
+  const titled = otogeDb.byTitle.get(normalizeName(record.title))?.charts[record.difficulty];
+  if (!exact) return titled;
+  if (!titled || titled.internalLevelEstimated || titled.internalLevel === null) return exact;
+  if (!isInLevelBand(titled.internalLevel, exact.level)) return exact;
+  return { ...exact, internalLevel: titled.internalLevel, internalLevelEstimated: false };
 }

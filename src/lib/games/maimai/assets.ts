@@ -8,6 +8,7 @@ import {
 
 export function getJacketUrl(imageUrl: string | undefined): string | null {
   if (!imageUrl) return null;
+  if (/^https?:\/\//.test(imageUrl)) return imageUrl;
   return `${MAIMAI_URLS.intl}/img/Music/${imageUrl}`;
 }
 

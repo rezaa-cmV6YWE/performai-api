@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { basenameFromUrl, normalizeName } from '@/lib/games/maimai/parser/name';
+import { basenameFromUrl } from '@/lib/games/maimai/parser/name';
+import { normalizeName } from '@/lib/shared/name';
 
 describe('normalizeName', () => {
   it('normalizes full-width characters to ASCII, lowercases, and trims whitespace', () => {

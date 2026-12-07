@@ -24,6 +24,10 @@ export const MAIMAI_INTL_MAINTENANCE: MaintenanceSchedule = {
 export const OTOGEDB_INTL_URL =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/maimai/data/music-ex-intl.json';
 
+/** zetaraku arcade-songs data, used when OtogeDB cannot be fetched. */
+export const ZETARAKU_DATA_URL = 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/data.json';
+export const ZETARAKU_COVER_URL = 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover';
+
 export type Difficulty = 'basic' | 'advanced' | 'expert' | 'master' | 'remaster';
 
 export const DIFFICULTIES: readonly Difficulty[] = [

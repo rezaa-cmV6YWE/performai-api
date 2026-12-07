@@ -7,8 +7,9 @@ import {
   MAIMAI_URLS,
 } from '@/lib/games/maimai/consts';
 import { maimaiFetch } from '@/lib/games/maimai/http';
-import { basenameFromUrl, normalizeName } from '@/lib/games/maimai/parser/name';
+import { basenameFromUrl } from '@/lib/games/maimai/parser/name';
 import { assertResponsesOk } from '@/lib/shared/http';
+import { normalizeName } from '@/lib/shared/name';
 
 export interface ScoreData {
   songName: string;
