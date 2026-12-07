@@ -15,6 +15,8 @@ const SEGA = 'https://maimaidx-eng.com/maimai-mobile';
 const GATEWAY = 'https://lng-tgk-aime-gw.am-all.net/common_auth';
 const OTOGEDB =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/maimai/data/music-ex-intl.json';
+const ZETARAKU = 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/data.json';
+const ZETARAKU_COVER = 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover';
 const COOKIE = '_t=abc; userId=1';
 
 // -- fetch stubbing ---------------------------------------------------------------------------
@@ -584,10 +586,30 @@ const RATED = {
   },
 };
 
-function serveRating(songs: unknown, pages: Record<string, string> = RATING_PAGES) {
-  return stubFetch((url, init) =>
-    url === OTOGEDB ? Response.json(songs) : segaPage(init, pages[url])
-  );
+/** An INTL chart in the zetaraku data shape. */
+const zetarakuSheet = (type: string, difficulty: string, internalLevelValue: number) => ({
+  type,
+  difficulty,
+  internalLevelValue,
+  regions: { intl: true },
+});
+
+/** zetaraku names versions; the index in `versions` is the version id (26 = CiRCLE PLUS). */
+const ZETARAKU_VERSIONS = Array.from({ length: 27 }, (_, id) => ({ version: `v${id}` }));
+
+/** zetaraku data without a chart OtogeDB lacks. */
+const NO_ZETARAKU_SONGS = { versions: ZETARAKU_VERSIONS, songs: [] };
+
+function serveRating(
+  songs: unknown,
+  pages: Record<string, string> = RATING_PAGES,
+  zetaraku: () => Response = () => Response.json(NO_ZETARAKU_SONGS)
+) {
+  return stubFetch((url, init) => {
+    if (url === OTOGEDB) return Response.json(songs);
+    if (url === ZETARAKU) return zetaraku();
+    return segaPage(init, pages[url]);
+  });
 }
 
 describe('GET /v1/intl/maimai/rating', () => {
@@ -630,7 +652,7 @@ describe('GET /v1/intl/maimai/rating', () => {
 
   it('returns an empty rating for a player without scores', async () => {
     setSystemTime(new Date('2026-06-15T12:00:00Z'));
-    serveRating(RATING_SONGS, EMPTY_RECORD_PAGES);
+    const fetchMock = serveRating(RATING_SONGS, EMPTY_RECORD_PAGES);
 
     const res = await getRating();
 
@@ -638,11 +660,135 @@ describe('GET /v1/intl/maimai/rating', () => {
     expect(await res.json()).toEqual({
       data: { rating: 0, newRatingSongs: [], oldRatingSongs: [] },
     });
+    // Nothing is missing from OtogeDB, so zetaraku is not downloaded.
+    expect(upstreamCalls(fetchMock).map(({ url }) => url)).not.toContain(ZETARAKU);
   });
 
-  it('passes through the upstream status when OtogeDB cannot be fetched', async () => {
+  it('rates charts OtogeDB has not added yet with zetaraku data', async () => {
+    setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    serveRating(RATING_SONGS, RATING_PAGES, () =>
+      Response.json({
+        versions: ZETARAKU_VERSIONS,
+        songs: [
+          // Different constant than OtogeDB: OtogeDB charts keep theirs.
+          { title: 'Song B', version: 'v25', sheets: [zetarakuSheet('std', 'master', 13.9)] },
+          {
+            title: 'Mystery Song',
+            version: 'v26',
+            imageName: 'm.png',
+            sheets: [zetarakuSheet('dx', 'master', 12.4)],
+          },
+        ],
+      })
+    );
+    const mystery = {
+      name: named('Mystery Song'),
+      type: 'dx',
+      difficulty: 'master',
+      level: '12',
+      internalLevel: 12.4,
+      achievement: 95,
+      dxScore: 900,
+      // floor(12.4 × 95.0 × 0.168)
+      rating: 197,
+      jacket: `${ZETARAKU_COVER}/m.png`,
+      combo: { type: null, image: null },
+      sync: { type: null, image: null },
+    };
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        rating: 278 + 277 + 197 + 331 + 242,
+        newRatingSongs: [RATED.songC, RATED.songB, mystery],
+        oldRatingSongs: [RATED.songA, RATED.pivot],
+      },
+    });
+  });
+
+  it('rates with OtogeDB alone when the zetaraku supplement fails', async () => {
+    setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    serveRating(RATING_SONGS, RATING_PAGES, () => new Response('Bad Gateway', { status: 502 }));
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        rating: 278 + 277 + 331 + 242,
+        newRatingSongs: [RATED.songC, RATED.songB],
+        oldRatingSongs: [RATED.songA, RATED.pivot],
+      },
+    });
+  });
+
+  it('falls back to zetaraku when OtogeDB cannot be fetched', async () => {
+    setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    const zetaraku = {
+      versions: ZETARAKU_VERSIONS,
+      songs: [
+        {
+          title: 'Song A',
+          version: 'v22',
+          imageName: 'a.png',
+          sheets: [zetarakuSheet('dx', 'master', 14.7)],
+        },
+        {
+          title: 'Pivot',
+          version: 'v24',
+          imageName: 'p.png',
+          sheets: [zetarakuSheet('dx', 'expert', 12.5)],
+        },
+        {
+          title: 'Song B',
+          version: 'v25',
+          imageName: 'b.png',
+          sheets: [zetarakuSheet('std', 'master', 13.2)],
+        },
+        {
+          title: 'Song C',
+          version: 'v25',
+          imageName: 'c.png',
+          sheets: [zetarakuSheet('dx', 'remaster', 14)],
+        },
+        // CiRCLE PLUS has launched in INTL.
+        ...Array.from({ length: 12 }, (_, i) => ({
+          title: `Launch #${i}`,
+          version: 'v26',
+          sheets: [zetarakuSheet('dx', 'master', 13)],
+        })),
+      ],
+    };
+    stubFetch((url, init) => {
+      if (url === OTOGEDB) return new Response('Bad Gateway', { status: 502 });
+      if (url === ZETARAKU) return Response.json(zetaraku);
+      return segaPage(init, RATING_PAGES[url]);
+    });
+    const cover = (file: string) => `${ZETARAKU_COVER}/${file}`;
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        rating: 278 + 277 + 331 + 242,
+        newRatingSongs: [
+          { ...RATED.songC, jacket: cover('c.png') },
+          { ...RATED.songB, jacket: cover('b.png') },
+        ],
+        oldRatingSongs: [
+          { ...RATED.songA, jacket: cover('a.png') },
+          { ...RATED.pivot, jacket: cover('p.png') },
+        ],
+      },
+    });
+  });
+
+  it('passes through the OtogeDB status when the zetaraku fallback fails too', async () => {
     stubFetch((url, init) =>
-      url === OTOGEDB
+      url === OTOGEDB || url === ZETARAKU
         ? new Response('Bad Gateway', { status: 502 })
         : segaPage(init, RATING_PAGES[url])
     );
@@ -701,10 +847,12 @@ function bucket(
   };
 }
 
-function serveStats(pages: Record<string, string>, songs: unknown = []) {
-  return stubFetch((url, init) =>
-    url === OTOGEDB ? Response.json(songs) : segaPage(init, pages[url])
-  );
+function serveStats(pages: Record<string, string>, songs: unknown = [], zetaraku: unknown = []) {
+  return stubFetch((url, init) => {
+    if (url === OTOGEDB) return Response.json(songs);
+    if (url === ZETARAKU) return Response.json({ versions: ZETARAKU_VERSIONS, songs: zetaraku });
+    return segaPage(init, pages[url]);
+  });
 }
 
 describe('GET /v1/intl/maimai/stats', () => {
@@ -761,6 +909,26 @@ describe('GET /v1/intl/maimai/stats', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: { summary: bucket(0, 0), levels: [] } });
+    });
+
+    it('takes the version of charts OtogeDB has not added yet from zetaraku', async () => {
+      const withNewSong = recordPages({
+        3: [
+          chart('master', 'standard', 'Song B', '13'),
+          chart('master', 'dx', 'Song D', '13+', played('99.0000%', [], '1500 / 1800')),
+          chart('master', 'dx', 'Unknown Anywhere', '12'),
+        ],
+      });
+      serveStats(withNewSong, songs, [
+        { title: 'Song D', version: 'v26', sheets: [zetarakuSheet('dx', 'master', 13.7)] },
+      ]);
+
+      const res = await getStats('?difficulty=master&version=circle-plus');
+
+      expect(res.status).toBe(200);
+      const data = await statsData(res);
+      expect(data.summary).toMatchObject({ charts: 2, played: 1 });
+      expect(data.levels.map(({ level }) => level)).toEqual(['13+', '13']);
     });
 
     it('accepts comma-separated filter lists', async () => {
@@ -886,10 +1054,10 @@ describe('GET /v1/intl/maimai/stats', () => {
     });
   });
 
-  describe('when OtogeDB is unavailable', () => {
+  describe('when OtogeDB and the zetaraku fallback are unavailable', () => {
     const otogeDbDown = () =>
       stubFetch((url, init) =>
-        url === OTOGEDB
+        url === OTOGEDB || url === ZETARAKU
           ? new Response('Bad Gateway', { status: 502 })
           : segaPage(init, EMPTY_RECORD_PAGES[url])
       );

@@ -10,11 +10,8 @@ import {
   type RawChunithmRatingRecord,
 } from '@/lib/games/chunithm/parser/rating';
 import { calculateSongRating, computeTotalRating } from '@/lib/games/chunithm/rating/calculator';
-import {
-  type ChunithmOtogeDb,
-  fetchChunithmOtogeDb,
-  findChunithmChart,
-} from '@/lib/games/chunithm/songs/otoge-db';
+import { completeChunithmSongs, fetchChunithmSongs } from '@/lib/games/chunithm/songs/catalog';
+import { type ChunithmOtogeDb, findChunithmChart } from '@/lib/games/chunithm/songs/otoge-db';
 import { parseCookies } from '@/lib/shared/cookies';
 import { assertResponsesOk } from '@/lib/shared/http';
 import type {
@@ -54,8 +51,8 @@ export abstract class ChunithmService {
     const session = await ensureChunithmSession(cookie);
     const baseUrl = CHUNITHM_URLS[server];
 
-    const [otogeDb, newRes, oldRes] = await Promise.all([
-      fetchChunithmOtogeDb(server),
+    const [songs, newRes, oldRes] = await Promise.all([
+      fetchChunithmSongs(server),
       chunithmFetch(`${baseUrl}/home/playerData/ratingDetailRecent/`, session),
       chunithmFetch(`${baseUrl}/home/playerData/ratingDetailBest/`, session),
     ]);
@@ -66,15 +63,17 @@ export abstract class ChunithmService {
     const rawNewSongs = parseChunithmRatingList(newHtml);
     const rawOldSongs = parseChunithmRatingList(oldHtml);
 
-    const difficulties = Array.from(
-      new Set([...rawNewSongs, ...rawOldSongs].map((r) => r.difficulty))
-    );
+    const records = [...rawNewSongs, ...rawOldSongs];
+    const difficulties = Array.from(new Set(records.map((r) => r.difficulty)));
 
     const token = parseCookies(session).get('_t') ?? extractToken(newHtml) ?? extractToken(oldHtml);
 
-    const lamps = token
-      ? await fetchChunithmDifficultyLamps(baseUrl, session, token, difficulties)
-      : new Map<string, ChunithmLampRecord>();
+    const [otogeDb, lamps] = await Promise.all([
+      completeChunithmSongs(songs, records),
+      token
+        ? fetchChunithmDifficultyLamps(baseUrl, session, token, difficulties)
+        : new Map<string, ChunithmLampRecord>(),
+    ]);
 
     const newRatingSongs = rawNewSongs.map((r) => toRatingSong(r, otogeDb, lamps, server));
     const oldRatingSongs = rawOldSongs.map((r) => toRatingSong(r, otogeDb, lamps, server));
@@ -98,7 +97,7 @@ function toRatingSong(
   lamps: Map<string, ChunithmLampRecord>,
   server: ChunithmServer
 ): ChunithmRatingSong {
-  const chart = findChunithmChart(otogeDb, record.id, record.difficulty);
+  const chart = findChunithmChart(otogeDb, record);
   const internalLevel = chart?.internalLevel ?? null;
   const rating = calculateSongRating(record.score, internalLevel);
 

@@ -15,6 +15,8 @@ const SEGA = 'https://chunithm-net-eng.com/mobile';
 const GATEWAY = 'https://lng-tgk-aime-gw.am-all.net/common_auth';
 const OTOGEDB =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/chunithm/data/music-ex-intl.json';
+const ZETARAKU = 'https://dp4p6x0xfi5o9.cloudfront.net/chunithm/data.json';
+const ZETARAKU_COVER = 'https://dp4p6x0xfi5o9.cloudfront.net/chunithm/img/cover';
 // The `_t` token doubles as the form token of the lamp requests; it has characters that need
 // URL-encoding there.
 const COOKIE = '_t=tok+en/1==; userId=1';
@@ -565,9 +567,24 @@ const RATING_WITHOUT_LAMPS = {
   },
 };
 
-function serveRating(pages: Record<string, string>, lamps?: () => Response, session = COOKIE) {
+/** An INTL standard chart in the zetaraku data shape. */
+const zetarakuSheet = (difficulty: string, level: string, internalLevel: string) => ({
+  type: 'std',
+  difficulty,
+  level,
+  internalLevel,
+  regions: { intl: true },
+});
+
+function serveRating(
+  pages: Record<string, string>,
+  lamps?: () => Response,
+  session = COOKIE,
+  zetaraku: () => Response = () => Response.json({ songs: [] })
+) {
   return stubFetch((url, init) => {
     if (url === OTOGEDB) return Response.json(SONGS);
+    if (url === ZETARAKU) return zetaraku();
     if (lamps && url.startsWith(`${LAMPS}/send`)) return lamps();
     return segaPage(init, pages[url], session);
   });
@@ -677,11 +694,130 @@ describe('GET /v1/intl/chunithm/rating', () => {
       data: { rating: 0, newRatingSongs: [], oldRatingSongs: [] },
     });
     expect(upstreamCalls(fetchMock).filter(({ method }) => method === 'POST')).toEqual([]);
+    // Nothing is missing from OtogeDB, so zetaraku is not downloaded.
+    expect(upstreamCalls(fetchMock).map(({ url }) => url)).not.toContain(ZETARAKU);
   });
 
-  it('passes through the upstream status when OtogeDB cannot be fetched', async () => {
+  it('fills songs OtogeDB lacks and its estimated constants from zetaraku', async () => {
+    // OtogeDB has Song A's EXPERT without a constant yet (13 → 13.0) and no "Mystery" at all.
+    const otogeDb = SONGS.map((song) => (song.id === '1001' ? { ...song, lev_exp_i: '' } : song));
+    const zetaraku = {
+      songs: [
+        {
+          songId: 'Song A',
+          title: 'Song A',
+          imageName: 'a.png',
+          sheets: [zetarakuSheet('expert', '13', '13.4'), zetarakuSheet('master', '14+', '14.9')],
+        },
+        {
+          songId: 'Mystery',
+          title: 'Mystery',
+          imageName: 'm.png',
+          sheets: [zetarakuSheet('expert', '13+', '13.6')],
+        },
+      ],
+    };
+    const pages: Record<string, string> = { ...RATING_PAGES, ...LAMP_PAGES };
+    stubFetch((url, init) => {
+      if (url === OTOGEDB) return Response.json(otogeDb);
+      if (url === ZETARAKU) return Response.json(zetaraku);
+      return segaPage(init, pages[url]);
+    });
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        // (16.85 + 14.6 + 14.6 + 14.9 + 16) / 50, truncated to two decimals.
+        rating: 1.53,
+        newRatingSongs: [
+          // OtogeDB's own constant (14.7) wins over zetaraku's.
+          SONG_A_MASTER,
+          SONG_B_MASTER,
+          {
+            ...MYSTERY,
+            level: '13+',
+            internalLevel: 13.6,
+            // 13.6 + 1.0 for SS.
+            rating: 14.6,
+            jacket: `${ZETARAKU_COVER}/m.png`,
+          },
+        ],
+        // zetaraku's constant, OtogeDB's level and jacket.
+        oldRatingSongs: [SONG_A_EXPERT, SONG_B_ULTIMA],
+      },
+    });
+  });
+
+  it('rates with OtogeDB alone when the zetaraku supplement fails', async () => {
+    serveRating(
+      { ...RATING_PAGES, ...LAMP_PAGES },
+      undefined,
+      COOKIE,
+      () => new Response('Bad Gateway', { status: 502 })
+    );
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        rating: TOTAL_RATING,
+        newRatingSongs: [SONG_A_MASTER, SONG_B_MASTER, MYSTERY],
+        oldRatingSongs: [SONG_A_EXPERT, SONG_B_ULTIMA],
+      },
+    });
+  });
+
+  it('falls back to zetaraku, matching by title, when OtogeDB cannot be fetched', async () => {
+    const zetaraku = {
+      songs: [
+        {
+          songId: 'Song A',
+          title: 'Song A',
+          imageName: 'a.png',
+          sheets: [zetarakuSheet('expert', '13', '13.4'), zetarakuSheet('master', '14+', '14.7')],
+        },
+        {
+          songId: 'Song B',
+          title: 'Song B',
+          imageName: 'b.png',
+          sheets: [zetarakuSheet('master', '14', '14.0'), zetarakuSheet('ultima', '15', '15.0')],
+        },
+      ],
+    };
+    const pages: Record<string, string> = { ...RATING_PAGES, ...LAMP_PAGES };
+    stubFetch((url, init) => {
+      if (url === OTOGEDB) return new Response('Bad Gateway', { status: 502 });
+      if (url === ZETARAKU) return Response.json(zetaraku);
+      return segaPage(init, pages[url]);
+    });
+    const jacketA = `${ZETARAKU_COVER}/a.png`;
+    const jacketB = `${ZETARAKU_COVER}/b.png`;
+
+    const res = await getRating();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        rating: TOTAL_RATING,
+        newRatingSongs: [
+          { ...SONG_A_MASTER, jacket: jacketA },
+          { ...SONG_B_MASTER, jacket: jacketB },
+          MYSTERY,
+        ],
+        oldRatingSongs: [
+          { ...SONG_A_EXPERT, jacket: jacketA },
+          { ...SONG_B_ULTIMA, jacket: jacketB },
+        ],
+      },
+    });
+  });
+
+  it('passes through the OtogeDB status when the zetaraku fallback fails too', async () => {
     stubFetch((url, init) =>
-      url === OTOGEDB
+      url === OTOGEDB || url === ZETARAKU
         ? new Response('Bad Gateway', { status: 502 })
         : segaPage(init, RATING_PAGES[url])
     );

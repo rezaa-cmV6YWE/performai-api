@@ -9,7 +9,6 @@ import {
 import { maimaiFetch } from '@/lib/games/maimai/http';
 import { fetchAlbumPhoto, fetchAlbumPhotos } from '@/lib/games/maimai/parser/album';
 import { fetchFriends } from '@/lib/games/maimai/parser/friends';
-import { normalizeName } from '@/lib/games/maimai/parser/name';
 import {
   parseActiveCollection,
   parseCircle,
@@ -26,9 +25,11 @@ import {
   computeRatingSongs,
   type RatedScore,
 } from '@/lib/games/maimai/rating/calculator';
-import { fetchOtogeDbSongs, findChart, type OtogeDbChart } from '@/lib/games/maimai/songs/otoge-db';
+import { completeMaimaiSongs, fetchMaimaiSongs } from '@/lib/games/maimai/songs/catalog';
+import { findChart, type OtogeDbChart } from '@/lib/games/maimai/songs/otoge-db';
 import { computeStats } from '@/lib/games/maimai/stats/calculator';
 import { assertResponsesOk } from '@/lib/shared/http';
+import { normalizeName } from '@/lib/shared/name';
 import type { LoginBody } from '@/modules/common/model';
 import type {
   MaimaiAlbum,
@@ -72,7 +73,8 @@ export abstract class MaimaiService {
   static async rating(cookie: string): Promise<MaimaiRating> {
     const session = await ensureMaimaiSession(cookie);
 
-    const [otogeDb, scores] = await Promise.all([fetchOtogeDbSongs(), fetchAllScoreData(session)]);
+    const [otogeDb, scores] = await Promise.all([fetchMaimaiSongs(), fetchAllScoreData(session)]);
+    await completeMaimaiSongs(otogeDb, scores);
 
     const ratedScores: RatedScore[] = [];
     for (const score of scores) {
@@ -106,9 +108,10 @@ export abstract class MaimaiService {
 
     // Added versions come from OtogeDB, so it is only needed when filtering by version.
     const [otogeDb, records] = await Promise.all([
-      versionIds ? fetchOtogeDbSongs() : null,
+      versionIds ? fetchMaimaiSongs() : null,
       fetchChartRecords(session, difficultyNumbers),
     ]);
+    if (otogeDb) await completeMaimaiSongs(otogeDb, records);
 
     const charts = records.filter((record) => {
       if (!versionIds || !otogeDb) return true;

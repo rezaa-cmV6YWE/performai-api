@@ -17,6 +17,10 @@ export const CHUNITHM_INTL_MAINTENANCE: MaintenanceSchedule = {
 export const OTOGEDB_INTL_URL =
   'https://raw.githubusercontent.com/zvuc/otoge-db/master/chunithm/data/music-ex-intl.json';
 
+/** zetaraku arcade-songs data, used when OtogeDB cannot be fetched. */
+export const ZETARAKU_DATA_URL = 'https://dp4p6x0xfi5o9.cloudfront.net/chunithm/data.json';
+export const ZETARAKU_COVER_URL = 'https://dp4p6x0xfi5o9.cloudfront.net/chunithm/img/cover';
+
 export type Difficulty = 'basic' | 'advanced' | 'expert' | 'master' | 'ultima';
 
 export const DIFFICULTIES: readonly Difficulty[] = [

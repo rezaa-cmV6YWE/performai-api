@@ -7,21 +7,33 @@ import {
   OTOGEDB_INTL_URL,
   VERSION_MAJOR_MAP,
 } from '@/lib/games/maimai/consts';
-import { basenameFromUrl, normalizeName } from '@/lib/games/maimai/parser/name';
-import { DEFAULT_HEADERS } from '@/lib/shared/consts';
+import { basenameFromUrl } from '@/lib/games/maimai/parser/name';
+import { DEFAULT_HEADERS, SONG_DATA_TIMEOUT_MS } from '@/lib/shared/consts';
 import { upstreamFetch } from '@/lib/shared/http';
+import { normalizeName } from '@/lib/shared/name';
+import type { SongDataSource } from '@/lib/shared/song-data';
 
 export interface OtogeDbChart {
   title: string;
   internalLevel: number;
   addedVersion: number;
+  /** maimai DX NET jacket file name, or an absolute jacket URL (zetaraku fallback). */
   imageUrl?: string;
 }
 
 export interface OtogeDbSongs {
+  source: SongDataSource;
   charts: Map<string, OtogeDbChart>;
   byImage: Map<string, OtogeDbChart>;
   currentVersion: number;
+}
+
+/** A chart as maimai DX NET lists it. */
+export interface ChartRef {
+  songName: string;
+  imageUrl?: string;
+  type: 'std' | 'dx';
+  difficulty: string;
 }
 
 interface OtogeDbRawSong {
@@ -80,6 +92,11 @@ export function detectCurrentVersion(rawSongs: OtogeDbRawSong[]): number {
     releasedCounts.set(id, (releasedCounts.get(id) ?? 0) + 1);
   }
 
+  return latestLaunchedVersion(releasedCounts);
+}
+
+/** Newest version with at least MAIMAI_VERSION_LAUNCH_MIN_SONGS released songs. */
+export function latestLaunchedVersion(releasedCounts: Map<number, number>): number {
   let maxVersion = 0;
   for (const [id, count] of releasedCounts) {
     if (count >= MAIMAI_VERSION_LAUNCH_MIN_SONGS && id > maxVersion) maxVersion = id;
@@ -96,6 +113,7 @@ const CHART_TYPES = [
 export async function fetchOtogeDbSongs(): Promise<OtogeDbSongs> {
   const res = await upstreamFetch(OTOGEDB_INTL_URL, {
     headers: DEFAULT_HEADERS,
+    signal: AbortSignal.timeout(SONG_DATA_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -137,13 +155,10 @@ export async function fetchOtogeDbSongs(): Promise<OtogeDbSongs> {
   }
 
   const currentVersion = detectCurrentVersion(songs);
-  return { charts, byImage, currentVersion };
+  return { source: 'otoge-db', charts, byImage, currentVersion };
 }
 
-export function findChart(
-  otogeDb: OtogeDbSongs,
-  score: { songName: string; imageUrl?: string; type: 'std' | 'dx'; difficulty: string }
-): OtogeDbChart | undefined {
+export function findChart(otogeDb: OtogeDbSongs, score: ChartRef): OtogeDbChart | undefined {
   if (score.imageUrl) {
     const imageKey = getImageKey(score.imageUrl, score.type, score.difficulty);
     if (imageKey) {

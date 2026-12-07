@@ -179,14 +179,14 @@ src/
         ├── chunithm/
         │   ├── parser/                # Profile and rating HTML parsers
         │   ├── rating/                # Rating calculation (New 20 + Old 30)
-        │   ├── songs/                 # OtogeDB data fetching and matching
+        │   ├── songs/                 # OtogeDB (zetaraku fallback) data fetching and matching
         │   ├── lamps.ts               # Combo/chain lamps from per-difficulty record pages
         │   └── assets.ts, auth.ts, consts.ts, http.ts
         └── maimai/
             ├── parser/                # Name normalization, profile, score, album, friend parsers
             ├── rating/                # Rating formulas, AP bonus, New 15 + Old 35 selection
             ├── stats/                 # Grade, combo and sync counts per level
-            ├── songs/                 # OtogeDB data fetching and matching
+            ├── songs/                 # OtogeDB (zetaraku fallback) data fetching and matching
             └── assets.ts, auth.ts, consts.ts, http.ts
 ```
 
@@ -194,7 +194,8 @@ src/
 
 ## Operational Notes
 
-- **Stateless Design:** No persistent database is used; all operations are performed on-the-fly directly against upstream game services and OtogeDB.
+- **Stateless Design:** No persistent database is used; all operations are performed on-the-fly directly against upstream game services and OtogeDB (or its zetaraku fallback).
+- **Song Data Fallback:** Chart constants come from OtogeDB, with [zetaraku arcade-songs](https://github.com/zetaraku/arcade-songs) filling the gaps: it replaces OtogeDB when OtogeDB cannot be fetched (error or 10 s timeout), and supplies charts OtogeDB has not added yet (and CHUNITHM constants it only estimates from the display level). zetaraku is only downloaded when such a chart is in the player's data, and a failed download leaves those charts unrated. zetaraku charts are matched by title (names shared by several songs stay unmatched), its CHUNITHM constants are the JP ones, and its jackets point at the arcade-songs CDN. If OtogeDB and zetaraku both fail, the OtogeDB error is returned.
 - **Session Lifetime & Refresh:** `retention=1` is sent during authentication to maximize session lifetime. The returned cookie preserves the `clal` token, so when it has no IP-bound session cookies (`_t`, `userId`) they are re-issued automatically from `clal` before fetching.
 - **Maintenance Detection:** An upstream `503` or a redirect to a SEGA `/maintenance` page returns `503 MAINTENANCE`. Requests are never refused by the clock alone; the schedule below only shapes the error message and `Retry-After`. Unscheduled maintenance returns `503` without `Retry-After`.
 - **Maintenance Windows (JST, start inclusive / end exclusive):**
@@ -207,6 +208,7 @@ src/
 ## References & Acknowledgments
 
 - [OtogeDB](https://github.com/zvuc/otoge-db)
+- [arcade-songs (zetaraku)](https://github.com/zetaraku/arcade-songs)
 - [Tomomai](https://github.com/shedaniel/tomomai)
 - [Chuni Penguin](https://github.com/beer-psi/chuni-penguin)
 - [derakkuma](https://tangled.org/t1c.dev/derakkuma)

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
 
 import { FetchError } from '@/lib/errors';
-import { OTOGEDB_INTL_URL } from '@/lib/games/chunithm/consts';
+import { type Difficulty, OTOGEDB_INTL_URL } from '@/lib/games/chunithm/consts';
 import {
   type ChunithmOtogeDb,
   fetchChunithmOtogeDb,
@@ -18,6 +18,15 @@ function mockFetchJson(body: unknown, init?: ResponseInit) {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
+
+/** A chart of the song "Song", as both sources index it. */
+const chart = (level: string, internalLevel: number, estimated: boolean, imageUrl: string) => ({
+  title: 'Song',
+  level,
+  internalLevel,
+  internalLevelEstimated: estimated,
+  imageUrl,
+});
 
 describe('Chunithm OtogeDB', () => {
   describe('parseInternalLevel', () => {
@@ -53,6 +62,7 @@ describe('Chunithm OtogeDB', () => {
 
   describe('findChunithmChart', () => {
     const mockDb: ChunithmOtogeDb = {
+      source: 'otoge-db',
       byId: new Map([
         [
           '428',
@@ -64,33 +74,104 @@ describe('Chunithm OtogeDB', () => {
                 title: 'Aleph-0',
                 level: '12',
                 internalLevel: 12.0,
+                internalLevelEstimated: false,
                 imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
               },
               master: {
                 title: 'Aleph-0',
                 level: '13+',
                 internalLevel: 13.9,
+                internalLevelEstimated: false,
                 imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
               },
             },
           },
         ],
       ]),
+      byTitle: new Map(),
     };
 
     it('finds existing chart by id and difficulty', () => {
-      expect(findChunithmChart(mockDb, '428', 'expert')).toEqual({
+      expect(findChunithmChart(mockDb, { id: '428', title: '', difficulty: 'expert' })).toEqual({
         title: 'Aleph-0',
         level: '12',
         internalLevel: 12.0,
+        internalLevelEstimated: false,
         imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
       });
-      expect(findChunithmChart(mockDb, '428', 'master')?.internalLevel).toBe(13.9);
+      expect(
+        findChunithmChart(mockDb, { id: '428', title: '', difficulty: 'master' })?.internalLevel
+      ).toBe(13.9);
     });
 
     it('returns undefined when song id or difficulty is missing', () => {
-      expect(findChunithmChart(mockDb, '9999', 'master')).toBeUndefined();
-      expect(findChunithmChart(mockDb, '428', 'basic')).toBeUndefined();
+      expect(
+        findChunithmChart(mockDb, { id: '9999', title: 'Aleph-0', difficulty: 'master' })
+      ).toBeUndefined();
+      expect(
+        findChunithmChart(mockDb, { id: '428', title: '', difficulty: 'basic' })
+      ).toBeUndefined();
+    });
+
+    describe('with zetaraku charts by title', () => {
+      const db: ChunithmOtogeDb = {
+        source: 'otoge-db',
+        byId: new Map([
+          [
+            '1',
+            {
+              id: '1',
+              title: 'Song',
+              charts: {
+                basic: chart('8', 8, true, 'net.jpg'),
+                advanced: chart('7', 7, true, 'net.jpg'),
+                expert: chart('12', 12, true, 'net.jpg'),
+                master: chart('14', 14.2, false, 'net.jpg'),
+              },
+            },
+          ],
+        ]),
+        byTitle: new Map([
+          [
+            'song',
+            {
+              id: 'Song',
+              title: 'Song',
+              charts: {
+                basic: chart('8+', 8.5, false, 'cdn.png'),
+                advanced: chart('7', 7, true, 'cdn.png'),
+                expert: chart('12', 12.3, false, 'cdn.png'),
+                master: chart('14', 14.4, false, 'cdn.png'),
+                ultima: chart('15', 15.1, false, 'cdn.png'),
+              },
+            },
+          ],
+        ]),
+      };
+      const find = (difficulty: Difficulty, id = '1') =>
+        findChunithmChart(db, { id, title: 'SONG', difficulty });
+
+      it('keeps an OtogeDB chart that has a constant', () => {
+        expect(find('master')).toEqual(chart('14', 14.2, false, 'net.jpg'));
+      });
+
+      it("takes only zetaraku's constant for an OtogeDB chart with an estimated level", () => {
+        expect(find('expert')).toEqual(chart('12', 12.3, false, 'net.jpg'));
+      });
+
+      it("ignores zetaraku's constant when it is outside the INTL level (re-rated in JP)", () => {
+        // INTL "8" is 8.0–8.4; JP moved the chart to 8.5 ("8+").
+        expect(find('basic')).toEqual(chart('8', 8, true, 'net.jpg'));
+      });
+
+      it('keeps the OtogeDB chart when zetaraku has no constant either', () => {
+        expect(find('advanced')).toEqual(chart('7', 7, true, 'net.jpg'));
+      });
+
+      it('uses the zetaraku chart for songs or difficulties OtogeDB lacks', () => {
+        expect(find('ultima')).toEqual(chart('15', 15.1, false, 'cdn.png'));
+        expect(find('master', '2')).toEqual(chart('14', 14.4, false, 'cdn.png'));
+      });
     });
   });
 
@@ -152,30 +233,35 @@ describe('Chunithm OtogeDB', () => {
             title: 'Aleph-0',
             level: '3',
             internalLevel: 3.0,
+            internalLevelEstimated: false,
             imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
           },
           advanced: {
             title: 'Aleph-0',
             level: '7',
             internalLevel: 7.0,
+            internalLevelEstimated: false,
             imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
           },
           expert: {
             title: 'Aleph-0',
             level: '11',
             internalLevel: 11.2,
+            internalLevelEstimated: false,
             imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
           },
           master: {
             title: 'Aleph-0',
             level: '13+',
             internalLevel: 13.8,
+            internalLevelEstimated: false,
             imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
           },
           ultima: {
             title: 'Aleph-0',
             level: '14',
             internalLevel: 14.3,
+            internalLevelEstimated: false,
             imageUrl: 'https://chunithm-net-eng.com/mobile/img/aleph.jpg',
           },
         },
@@ -188,7 +274,13 @@ describe('Chunithm OtogeDB', () => {
         artist: undefined,
         image: undefined,
         charts: {
-          master: { title: 'AXION', level: '12', internalLevel: 12.4, imageUrl: null },
+          master: {
+            title: 'AXION',
+            level: '12',
+            internalLevel: 12.4,
+            internalLevelEstimated: false,
+            imageUrl: null,
+          },
         },
       });
     });
@@ -200,11 +292,15 @@ describe('Chunithm OtogeDB', () => {
 
       const db = await fetchChunithmOtogeDb();
 
-      expect(findChunithmChart(db, '428', 'expert')?.internalLevel).toBe(11.2);
+      expect(
+        findChunithmChart(db, { id: '428', title: '', difficulty: 'expert' })?.internalLevel
+      ).toBe(11.2);
       // no lev_ult_i -> falls back to the display level
-      expect(findChunithmChart(db, '428', 'ultima')?.internalLevel).toBe(14);
-      expect(findChunithmChart(db, '428', 'master')).toBeUndefined();
-      expect(findChunithmChart(db, '429', 'expert')).toBeUndefined();
+      expect(
+        findChunithmChart(db, { id: '428', title: '', difficulty: 'ultima' })?.internalLevel
+      ).toBe(14);
+      expect(findChunithmChart(db, { id: '428', title: '', difficulty: 'master' })).toBeUndefined();
+      expect(findChunithmChart(db, { id: '429', title: '', difficulty: 'expert' })).toBeUndefined();
     });
 
     it('coerces numeric ids to strings so they match the idx from Chunithm-Net', async () => {
@@ -213,7 +309,9 @@ describe('Chunithm OtogeDB', () => {
       const db = await fetchChunithmOtogeDb();
 
       expect(db.byId.has('428')).toBe(true);
-      expect(findChunithmChart(db, '428', 'master')?.internalLevel).toBe(13);
+      expect(
+        findChunithmChart(db, { id: '428', title: '', difficulty: 'master' })?.internalLevel
+      ).toBe(13);
     });
 
     it('falls back to the display level when the internal level is blank or not a string', async () => {
@@ -256,7 +354,13 @@ describe('Chunithm OtogeDB', () => {
       const db = await fetchChunithmOtogeDb();
 
       expect(db.byId.get('2')?.charts).toEqual({
-        expert: { title: 'Sparse', level: '12+', internalLevel: 12.7, imageUrl: null },
+        expert: {
+          title: 'Sparse',
+          level: '12+',
+          internalLevel: 12.7,
+          internalLevelEstimated: true,
+          imageUrl: null,
+        },
       });
     });
 
@@ -269,7 +373,9 @@ describe('Chunithm OtogeDB', () => {
       const db = await fetchChunithmOtogeDb();
 
       expect(db.byId.get('8001')?.charts).toEqual({});
-      expect(findChunithmChart(db, '8001', 'master')).toBeUndefined();
+      expect(
+        findChunithmChart(db, { id: '8001', title: '', difficulty: 'master' })
+      ).toBeUndefined();
       expect(Object.keys(db.byId.get('8002')?.charts ?? {})).toEqual(['master']);
     });
 

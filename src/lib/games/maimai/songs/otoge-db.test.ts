@@ -378,6 +378,7 @@ describe('fetchOtogeDbSongs', () => {
 
 describe('findChart', () => {
   const db: OtogeDbSongs = {
+    source: 'otoge-db',
     charts: new Map([
       [
         getChartKey('test song', 'dx', 'master'),
@@ -407,6 +408,7 @@ describe('findChart', () => {
     const byName = { title: 'By Name', internalLevel: 10.0, addedVersion: 1 };
     const byImage = { title: 'By Image', internalLevel: 11.0, addedVersion: 2 };
     const both: OtogeDbSongs = {
+      source: 'otoge-db',
       charts: new Map([[getChartKey('same name', 'dx', 'master'), byName]]),
       byImage: new Map([['cover.png@dx@master', byImage]]),
       currentVersion: 26,
@@ -476,6 +478,7 @@ describe('findChart', () => {
 
   it('distinguishes between std and dx types', () => {
     const stdDb: OtogeDbSongs = {
+      source: 'otoge-db',
       charts: new Map([
         [
           getChartKey('test song', 'std', 'expert'),
